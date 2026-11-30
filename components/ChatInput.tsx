@@ -1124,9 +1124,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const currentDraft = {
         value: valueRef.current,
         images: attachedImagesRef.current.map(imageToDraftImage),
+        references: attachedReferencesRef.current,
       };
       const moved = rekeyStoredDraft(previousKey, nextKey, currentDraft) ?? { value: "", images: [] };
+      const movedReferences = moved.references ?? [];
       const unchanged = moved.value === currentDraft.value
+        && movedReferences.length === currentDraft.references.length
+        && movedReferences.every((reference, index) => reference.id === currentDraft.references[index]?.id)
         && moved.images.length === currentDraft.images.length
         && moved.images.every((image, index) => (
           image.data === currentDraft.images[index]?.data
@@ -1138,7 +1142,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const movedImages = draftImagesToAttachedImages(moved.images);
       valueRef.current = moved.value;
       attachedImagesRef.current = movedImages;
+      attachedReferencesRef.current = movedReferences;
       setValue(moved.value);
+      setAttachedReferences(movedReferences);
       setAttachedImages((current) => {
         current.forEach(revokeImagePreview);
         return movedImages;

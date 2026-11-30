@@ -3,7 +3,7 @@ import {
   isBase64ImageWithinLimits,
 } from "./image-attachments";
 import { getBrowserStorage } from "./browser-storage";
-import type { SessionReferenceTarget } from "./session-reference-target";
+import { MAX_SESSION_REFERENCES, type SessionReferenceTarget } from "./session-reference-target";
 
 export interface ChatDraftImage {
   data: string;
@@ -304,6 +304,13 @@ export function rekeyDraft(
   const merged = next
     ? mergeRestoredSubmissionDraft(next.value, next.images, previous.value, previous.images)
     : previous;
+  if (next) {
+    const references = new Map<string, SessionReferenceTarget>();
+    for (const reference of [...(next.references ?? []), ...(previous.references ?? [])]) {
+      if (!references.has(reference.id)) references.set(reference.id, reference);
+    }
+    if (references.size) merged.references = [...references.values()].slice(0, MAX_SESSION_REFERENCES);
+  }
   setDraft(nextKey, merged);
   return cloneDraft(merged);
 }
