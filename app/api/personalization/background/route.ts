@@ -75,10 +75,10 @@ export async function GET(request: Request) {
   if (!isApiRequestAllowed(request)) return denied();
   const stored = readStoredBackground();
   if (!stored) {
-    return NextResponse.json(
-      { error: "Background image not found" },
-      { status: 404, headers: { "Cache-Control": "private, no-store, max-age=0" } },
-    );
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "private, no-store, max-age=0" },
+    });
   }
   return new Response(new Uint8Array(stored.bytes), { headers: metadataHeaders(stored) });
 }

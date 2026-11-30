@@ -108,7 +108,7 @@ export function useBackground(): BackgroundController {
     void fetch(BACKGROUND_API, { cache: "no-store" })
       .then(async (response) => {
         if (operation !== operationRef.current) return;
-        if (response.ok) {
+        if (response.ok && response.status !== 204) {
           const blob = await response.blob();
           if (operation !== operationRef.current) return;
           const encodedName = response.headers.get("x-pi-background-name");
@@ -118,7 +118,7 @@ export function useBackground(): BackgroundController {
           void deletePersonalizationAsset(BACKGROUND_ASSET_KEY).catch(() => {});
           return;
         }
-        if (response.status !== 404) throw new Error("Unable to load background");
+        if (response.status !== 204 && response.status !== 404) throw new Error("Unable to load background");
 
         // One-time migration for backgrounds saved by versions that only used
         // origin-scoped IndexedDB. The server copy becomes authoritative.

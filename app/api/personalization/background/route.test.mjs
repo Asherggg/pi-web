@@ -64,7 +64,10 @@ test("background API persists, serves, updates, and deletes an image", async (t)
     method: "DELETE",
   }));
   assert.equal(deleteResponse.status, 200);
-  assert.equal((await GET(request("http://localhost/api/personalization/background"))).status, 404);
+  const missingResponse = await GET(request("http://localhost/api/personalization/background"));
+  assert.equal(missingResponse.status, 204);
+  assert.equal(missingResponse.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(await missingResponse.text(), "");
 });
 
 test("background API rejects cross-origin writes", async () => {
