@@ -9,6 +9,15 @@ import type {
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 
+export interface BashResultLike {
+  output: string;
+  exitCode?: number;
+  cancelled?: boolean;
+  truncated?: boolean;
+  fullOutputPath?: string;
+  fullOutputError?: string;
+}
+
 export interface ContextUsage {
   percent: number | null;
   contextWindow: number;
@@ -74,10 +83,17 @@ interface SkillLike {
 
 interface ResourceLoaderLike {
   getSkills(): { skills: SkillLike[] };
+  getExtensions?(): {
+    errors?: readonly { path: string; error: string }[];
+    warnings?: readonly { path: string; warning: string }[];
+  };
   getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
 }
 
 interface ExtensionRunnerLike {
+  getCommand(name: string): {
+    getArgumentCompletions?: (prefix: string) => Array<{ value: string; label: string; description?: string }> | null | Promise<Array<{ value: string; label: string; description?: string }> | null>;
+  } | undefined;
   getRegisteredCommands(): Array<{
     invocationName: string;
     description?: string;
@@ -85,7 +101,15 @@ interface ExtensionRunnerLike {
   }>;
   getToolDefinition?(name: string): unknown;
   createContext?(): unknown;
-  emit?(event: { type: "session_shutdown"; reason: "quit" }): Promise<unknown>;
+  emit?(event:
+    | { type: "session_shutdown"; reason: "quit" }
+    | { type: "session_before_fork"; entryId: string; position: "before" | "at" }
+  ): Promise<unknown>;
+  hasHandlers?(eventType: string): boolean;
+  /** pi's `user_bash` hook: an extension may run a `!` command itself (`result`) or say how (`operations`). */
+  emitUserBash?(event: { type: "user_bash"; command: string; excludeFromContext: boolean; cwd: string }): Promise<
+    { operations: BashOperations; result?: never } | { operations?: never; result: BashResultLike } | undefined
+  >;
   setUIContext?(uiContext?: unknown, mode?: "tui" | "rpc" | "json" | "print"): void;
 }
 
@@ -152,14 +176,23 @@ export interface AgentSessionLike {
    */
   readonly systemPrompt: string;
   readonly agent: {
+    readonly toolExecution: "parallel" | "sequential";
     state?: {
       /** Replayed from the transcript's system messages since Pi 0.86; never assign it. */
       readonly systemPrompt?: string;
       thinkingLevel?: string;
       streamingMessage?: PiAgentMessage;
       /** The declared tools, with the descriptions `prepareLoadout` hooks set for the model. */
-      readonly tools?: readonly { readonly name: string; readonly description: string }[];
+      readonly tools?: readonly { readonly name: string; readonly description: string; readonly executionMode?: "parallel" | "sequential" }[];
     };
+    /** How many queued steers a turn takes; the SDK reads it from settings at creation and reload. */
+    steeringMode?: "all" | "one-at-a-time";
+    /** How many queued follow-ups a turn takes, read like `steeringMode`. */
+    followUpMode?: "all" | "one-at-a-time";
+    /** Steers and follow-ups pi has queued, its custom messages included (`getSteeringMessages()` lists texts only). */
+    hasQueuedMessages(): boolean;
+    /** The current run's abort signal; Stop aborts it. */
+    readonly signal?: AbortSignal;
   };
   readonly extensionRunner: ExtensionRunnerLike;
   readonly promptTemplates: readonly PromptTemplateLike[];
@@ -186,10 +219,13 @@ export interface AgentSessionLike {
     deliverAs?: "steer" | "followUp" | "nextTurn";
   }): Promise<void>;
   abort(): Promise<void>;
+  waitForIdle(): Promise<void>;
   executeBash(command: string, onChunk?: (chunk: string) => void, options?: {
     excludeFromContext?: boolean;
     operations?: BashOperations;
-  }): Promise<{ output: string; exitCode?: number; cancelled?: boolean; truncated?: boolean; fullOutputPath?: string }>;
+  }): Promise<BashResultLike>;
+  /** Writes a `!` command's result to the session, as executeBash does; for a result an extension produced. */
+  recordBashResult?(command: string, result: BashResultLike, options?: { excludeFromContext?: boolean }): void;
   abortBash(): void;
   readonly isBashRunning: boolean;
   /** An auto-retry waiting out its backoff; optional because test sessions leave it out. */

@@ -29,10 +29,11 @@ function fixture() {
   return { directory, destination };
 }
 
-async function upload(directory, strategy = "overwrite", names = ["important.txt"]) {
+async function upload(directory, strategy = "overwrite", names = ["important.txt"], contents = "replacement", paths = []) {
   const encoded = encodeFilePathForApi(directory);
   const form = new FormData();
-  for (const name of names) form.append("files", new File(["replacement"], name));
+  for (const name of names) form.append("files", new File([contents], name));
+  for (const uploadPath of paths) form.append("paths", uploadPath);
   return POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload&conflict=${strategy}`, {
     method: "POST", headers: { host: "localhost" }, body: form,
   }), { params: Promise.resolve({ path: encoded.split("/").map(decodeURIComponent) }) });
@@ -41,12 +42,12 @@ async function upload(directory, strategy = "overwrite", names = ["important.txt
 for (const partial of [false, true]) {
   test(`failed overwrite preserves original and cleans staging (partial write: ${partial})`, async (t) => {
     const { directory, destination } = fixture();
-    const write = fs.writeFileSync;
+    const write = fs.promises.writeFile;
     let injected = false;
-    t.mock.method(fs, "writeFileSync", (target, ...args) => {
+    t.mock.method(fs.promises, "writeFile", async (target, ...args) => {
       if (String(target).startsWith(directory + path.sep)) {
         injected = true;
-        if (partial) write(target, "partial replacement", args[1]);
+        if (partial) await write(target, "partial replacement", args[1]);
         throw Object.assign(new Error("simulated ENOSPC"), { code: "ENOSPC" });
       }
       return write(target, ...args);
@@ -94,9 +95,9 @@ test("refuses a destination changed to a link while the replacement is staged", 
   const { directory, destination } = fixture();
   const outside = fs.mkdtempSync(path.join(base, "changed-outside-"));
   fs.writeFileSync(path.join(outside, "secret.txt"), "private contents");
-  const write = fs.writeFileSync;
-  t.mock.method(fs, "writeFileSync", (target, ...args) => {
-    const result = write(target, ...args);
+  const write = fs.promises.writeFile;
+  t.mock.method(fs.promises, "writeFile", async (target, ...args) => {
+    const result = await write(target, ...args);
     if (String(target).startsWith(directory + path.sep)) {
       fs.unlinkSync(destination);
       fs.symlinkSync(outside, destination, process.platform === "win32" ? "junction" : "dir");
@@ -108,6 +109,30 @@ test("refuses a destination changed to a link while the replacement is staged", 
   assert.equal((await response.json()).errors[0].error, "Cannot replace a directory or symbolic link");
   assert.equal(fs.lstatSync(destination).isSymbolicLink(), true);
   assert.equal(fs.readFileSync(path.join(outside, "secret.txt"), "utf8"), "private contents");
+  assert.deepEqual(fs.readdirSync(directory), ["important.txt"]);
+});
+
+test("one file may fill the 100MB limit, and one byte more is refused", async () => {
+  const { directory } = fixture();
+  const limit = 100 * 1024 * 1024;
+
+  const atLimit = await upload(directory, "error", ["full.bin"], Buffer.alloc(limit));
+  assert.equal(atLimit.status, 200);
+  assert.deepEqual(await atLimit.json(), { uploaded: ["full.bin"], skipped: [], errors: [] });
+  assert.equal(fs.statSync(path.join(directory, "full.bin")).size, limit);
+
+  const over = await upload(directory, "error", ["over.bin"], Buffer.alloc(limit + 1));
+  assert.equal(over.status, 413);
+  assert.deepEqual(await over.json(), { error: "Uploads must total 100MB or less" });
+  assert.deepEqual(fs.readdirSync(directory).sort(), ["full.bin", "important.txt"]);
+});
+
+test("files that pass the limit only together are refused before any is written", async () => {
+  const { directory } = fixture();
+  const half = Buffer.alloc(50 * 1024 * 1024 + 1);
+  const response = await upload(directory, "error", ["first.bin", "second.bin"], half);
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { error: "Uploads must total 100MB or less" });
   assert.deepEqual(fs.readdirSync(directory), ["important.txt"]);
 });
 
@@ -133,4 +158,71 @@ test("overwrite refuses directories and directory links without touching their t
   assert.deepEqual(body.errors.map((entry) => entry.name), ["folder", "linked"]);
   assert.equal(fs.lstatSync(path.join(directory, "linked")).isSymbolicLink(), true);
   assert.equal(fs.readFileSync(path.join(outside, "secret.txt"), "utf8"), "private contents");
+});
+
+async function check(directory, paths) {
+  const encoded = encodeFilePathForApi(directory);
+  return POST(new NextRequest(`http://localhost/api/files/${encoded}?type=upload-check`, {
+    method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify({ paths }),
+  }), { params: Promise.resolve({ path: encoded.split("/").map(decodeURIComponent) }) });
+}
+
+test("a folder upload writes each file at its path, creating the folders", async () => {
+  const { directory } = fixture();
+  const paths = ["data/a.csv", "data/sub/b.csv"];
+  const response = await upload(directory, "error", ["a.csv", "b.csv"], "rows", paths);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { uploaded: paths, skipped: [], errors: [] });
+  assert.equal(fs.readFileSync(path.join(directory, "data", "sub", "b.csv"), "utf8"), "rows");
+
+  const checked = await check(directory, [...paths, "data/new.csv"]);
+  assert.deepEqual(await checked.json(), { conflicts: paths, nonReplaceable: [] });
+  const skipped = await upload(directory, "skip", ["a.csv", "new.csv"], "again", ["data/a.csv", "data/new.csv"]);
+  assert.deepEqual(await skipped.json(), { uploaded: ["data/new.csv"], skipped: ["data/a.csv"], errors: [] });
+  assert.equal(fs.readFileSync(path.join(directory, "data", "a.csv"), "utf8"), "rows");
+});
+
+test("a folder upload refuses unsafe paths before writing anything", async () => {
+  const { directory } = fixture();
+  for (const unsafe of ["../escape.txt", "/abs.txt", "data/../../escape.txt", ".git/hooks/pre-commit"]) {
+    const response = await upload(directory, "error", ["ok.txt", "x.txt"], "x", ["ok.txt", unsafe]);
+    assert.equal(response.status, 400, unsafe);
+    const checked = await check(directory, [unsafe]);
+    assert.equal(checked.status, 400, unsafe);
+  }
+  const mismatched = await upload(directory, "error", ["a.txt", "b.txt"], "x", ["a.txt"]);
+  assert.equal(mismatched.status, 400);
+  assert.deepEqual(fs.readdirSync(directory), ["important.txt"]);
+  assert.equal(fs.existsSync(path.join(base, "escape.txt")), false);
+});
+
+test("a folder upload never writes through a link or into a file on its way", async () => {
+  const { directory } = fixture();
+  const outside = fs.mkdtempSync(path.join(base, "upload-link-outside-"));
+  fs.symlinkSync(outside, path.join(directory, "linked"), process.platform === "win32" ? "junction" : "dir");
+  const response = await upload(directory, "overwrite", ["x.txt", "y.txt", "z.txt"], "x", ["linked/x.txt", "important.txt/y.txt", "fine/z.txt"]);
+  assert.equal(response.status, 207);
+  const body = await response.json();
+  assert.deepEqual(body.uploaded, ["fine/z.txt"]);
+  assert.deepEqual(body.errors, [
+    { name: "linked/x.txt", error: "linked is not a folder" },
+    { name: "important.txt/y.txt", error: "important.txt is not a folder" },
+  ]);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("a name taken after the check fails as already existing, without the server's path", async (t) => {
+  const { directory } = fixture();
+  const write = fs.promises.writeFile;
+  // Another writer (or, on a case-insensitive disk, `A/x` before `a/x`) takes the name first.
+  t.mock.method(fs.promises, "writeFile", async (target, ...args) => {
+    if (String(target) === path.join(directory, "data", "late.txt")) fs.writeFileSync(target, "theirs");
+    return write(target, ...args);
+  });
+  const response = await upload(directory, "error", ["late.txt"], "mine", ["data/late.txt"]);
+  assert.equal(response.status, 207);
+  const body = await response.json();
+  assert.deepEqual(body.errors, [{ name: "data/late.txt", error: "Already exists" }]);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(directory.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(fs.readFileSync(path.join(directory, "data", "late.txt"), "utf8"), "theirs");
 });

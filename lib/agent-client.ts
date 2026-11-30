@@ -23,6 +23,13 @@ export class AgentCommandError extends Error {
   }
 }
 
+/**
+ * A command refused for an extension's error that pi's runner already reported as an
+ * `extension_error` event (a `user_bash` handler that threw): the page shows that event's
+ * notice, so the refusal adds none.
+ */
+export const EXTENSION_REPORTED_CODE = "extension_reported";
+
 export function isPromptRejectedError(error: unknown): error is AgentCommandError {
   return error instanceof AgentCommandError
     && error.code === "prompt_rejected"
@@ -42,11 +49,13 @@ export function agentStatusUrl(sessionId: string): string {
 export async function sendAgentCommand<T = unknown>(
   sessionId: string,
   command: Record<string, unknown>,
+  options?: { signal?: AbortSignal },
 ): Promise<T> {
   const res = await fetch(`/api/agent/${encodeURIComponent(sessionId)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(command),
+    signal: options?.signal,
   });
   const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;
