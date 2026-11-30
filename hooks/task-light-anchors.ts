@@ -20,13 +20,15 @@ export function taskTargetSelector(root: HTMLElement, nodeId: string): string {
 export function revealTaskTarget(target: HTMLElement): void {
   const scroll = target.closest<HTMLElement>(".lancer-tree-scroll");
   if (!scroll || scroll.dataset?.taskFollow === "false") return;
-  const node = target.closest<HTMLElement>(".lancer-tree-node") ?? target;
+  const node = target.closest<HTMLElement>(".lancer-tree-node, .lancer-turn-heading") ?? target;
   const rect = node.getBoundingClientRect();
   const clip = scroll.getBoundingClientRect();
-  if (rect.bottom > clip.bottom) scroll.scrollTop += rect.bottom - clip.bottom + 10;
-  else if (rect.top < clip.top) scroll.scrollTop -= clip.top - rect.top + 10;
-  if (rect.right > clip.right) scroll.scrollLeft += rect.right - clip.right + 10;
-  else if (rect.left < clip.left) scroll.scrollLeft -= clip.left - rect.left + 10;
+  const bottom = clip.top + (scroll.clientHeight ?? clip.height);
+  const right = clip.left + (scroll.clientWidth ?? clip.width);
+  if (rect.bottom > bottom - 10) scroll.scrollTop += rect.bottom - bottom + 10;
+  else if (rect.top < clip.top + 10) scroll.scrollTop -= clip.top - rect.top + 10;
+  if (rect.right > right - 10) scroll.scrollLeft += rect.right - right + 10;
+  else if (rect.left < clip.left + 10) scroll.scrollLeft -= clip.left - rect.left + 10;
 }
 
 /** A hidden/virtualized source is absent, not permission to use a nearby bubble. */

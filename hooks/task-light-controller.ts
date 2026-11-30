@@ -1,11 +1,11 @@
 import type { LightLayer } from "@/lib/vendor/lancer-light-ui/light-layer";
 import type { TaskGraph, TaskNode } from "@/lib/workbench/graph";
-import { collectNewLightNodes, revealTaskTarget, taskLaneColor, taskTargetSelector, visibleTaskAnchor } from "./task-light-anchors";
+import { collectNewLightNodes, taskLaneColor, taskTargetSelector, visibleTaskAnchor } from "./task-light-anchors";
 
 const MAX_FLIGHTS = 32;
 const MAX_PENDING_EVENTS = 64;
 const PENDING_SOURCE_MS = 15000;
-interface Pending { node: TaskNode; since: number; revealed: boolean; model: boolean; message: boolean }
+interface Pending { node: TaskNode; since: number; model: boolean; message: boolean }
 
 /** Wait for canonical DOM IDs, not the nearest bubble. Each source is consumed separately. */
 export function createTaskLightController(root: HTMLElement, layer: LightLayer, sessionId: string) {
@@ -31,7 +31,6 @@ export function createTaskLightController(root: HTMLElement, layer: LightLayer, 
       const targetSelector = taskTargetSelector(root, job.node.id);
       const target = root.querySelector<HTMLElement>(targetSelector);
       if (!target) continue;
-      if (!job.revealed) { revealTaskTarget(target); job.revealed = true; }
       if (!visibleTaskAnchor(root, targetSelector)) continue;
       const modelSelector = job.node.sessionId === sessionId
         ? ".lancer-conversation [data-workbench-model-source]"
@@ -71,7 +70,7 @@ export function createTaskLightController(root: HTMLElement, layer: LightLayer, 
       }
       for (const node of collectNewLightNodes(graph, seen)) {
         if (pending.size >= MAX_PENDING_EVENTS) pending.delete(pending.keys().next().value!);
-        pending.set(node.id, { node, since: performance.now(), revealed: false, model: false, message: node.sessionId !== sessionId });
+        pending.set(node.id, { node, since: performance.now(), model: false, message: node.sessionId !== sessionId });
       }
       if (seen.size > 5000) seen = new Set(graph.lanes.flatMap((lane) => lane.nodes.map((node) => node.id)));
       schedule(); armExpiry();

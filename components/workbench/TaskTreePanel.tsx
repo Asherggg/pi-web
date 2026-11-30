@@ -9,6 +9,7 @@ import type { TaskGraph, TaskLane, TaskNode, TaskScope } from "@/lib/workbench/g
 import type { ReportAdoptionStatus } from "@/lib/workbench/workflow";
 import type { ReportEvidence } from "@/lib/workbench/report-evidence";
 import { useI18n } from "@/hooks/useI18n";
+import { useTaskTreeFollow } from "@/hooks/useTaskTreeFollow";
 import "@/lib/vendor/lancer-light-ui/running-border.css";
 
 interface ReviewTarget { parentSessionId: string; childSessionId: string; evidence: ReportEvidence; revision: number }
@@ -21,7 +22,7 @@ export function TaskTreePanel({ graph, loading, error, scope, onScope, onRefresh
   const { t } = useI18n();
   const lanesRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [following, setFollowing] = useState(true);
+  const { following, resume } = useTaskTreeFollow(scrollRef, graph, scope);
   const [filesExpanded, setFilesExpanded] = useState(false);
   const counts = useMemo(() => {
     const turns = graph?.lanes.flatMap(taskTurns) ?? [];
@@ -89,12 +90,8 @@ export function TaskTreePanel({ graph, loading, error, scope, onScope, onRefresh
     {error && <p role="alert">{t(`workbench.${error}`)} <button onClick={onRefresh}>{t("workbench.retry")}</button></p>}
     {graph?.reviewsError && <p role="alert">{t("workbench.reviewsCorrupt")}</p>}
     {loading && !graph && <p role="status">{t("chat.loadingSession")}</p>}
-    <div className="lancer-tree-summary" data-task-counts><span>{t("workbench.tree.counts", counts)}</span>{!following && <button type="button" data-task-jump-latest onClick={() => { const scroll = scrollRef.current; if (scroll) { scroll.dataset.taskFollow = "true"; scroll.scrollTop = scroll.scrollHeight; } setFollowing(true); }}>{t("workbench.tree.latest")}</button>}</div>
-    <div className="lancer-tree-scroll" ref={scrollRef} data-task-follow={following} onScroll={(event) => {
-      const scroll = event.currentTarget;
-      const nearEnd = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 64;
-      scroll.dataset.taskFollow = String(nearEnd); setFollowing(nearEnd);
-    }}>
+    <div className="lancer-tree-summary" data-task-counts><span>{t("workbench.tree.counts", counts)}</span>{!following && <button type="button" data-task-jump-latest onClick={resume}>{t("workbench.tree.latest")}</button>}</div>
+    <div className="lancer-tree-scroll" ref={scrollRef} data-task-follow={following}>
       {graph?.edges?.length ? <section className="lancer-lineage" aria-label={t("workbench.lineage")}><h3>{t("workbench.lineage")}</h3>{graph.edges.map((edge) => {
         const sourceSession = graph.lanes.find((lane) => lane.session.id === edge.parentSessionId)?.session;
         const targetSession = graph.lanes.find((lane) => lane.session.id === edge.childSessionId)?.session;

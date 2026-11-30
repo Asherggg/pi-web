@@ -21,7 +21,8 @@ export function TaskLaneView({ lane, running, onOpen, onReview, onFork, onRefres
   const [processChoices, setProcessChoices] = useState<Record<string, boolean>>({});
   const [fileChoices, setFileChoices] = useState<Record<string, boolean>>({});
   const [limit, setLimit] = useState(RECENT_TASK_TURNS);
-  const visibleTurns = turns.filter((turn, index) => index >= turns.length - limit || running && turn.id === current);
+  // The active branch can end in an older round even while the session is idle.
+  const visibleTurns = turns.filter((turn, index) => index >= turns.length - limit || turn.id === current);
   const hiddenCount = turns.length - visibleTurns.length;
   const session = lane.session;
   const state = running ? "running" : session.relation?.kind === "subagent" ? session.relation.status : "idle";

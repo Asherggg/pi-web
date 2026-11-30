@@ -21,9 +21,14 @@
 .lancer-tree-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .lancer-tree-controls select { flex: 1 1 180px; width: 100%; min-height: 32px; font-size: 12px; }
 .lancer-tree-controls button { min-height: 32px; font-size: 11px; }
-.lancer-tree-scroll { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px 16px; }
+.lancer-tree-scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 10px 14px 16px; }
 .lancer-lanes { position: relative; display: flex; gap: 16px; align-items: flex-start; min-width: 100%; }
 .lancer-lineage-overlay { position: absolute; top: 0; left: 0; pointer-events: none; overflow: hidden; }
+.lancer-connection-flow { stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 12 88; opacity: .85; animation: lancer-connection-flow 2.4s linear infinite; animation-delay: var(--lancer-flow-delay, 0s); }
+.lancer-lineage-overlay[data-motion-paused=true] .lancer-connection-flow, .light-motion-paused .lancer-connection-flow { animation-play-state: paused; }
+@keyframes lancer-connection-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+.lancer-node-dot[data-task-follow-target] { outline: 2px solid var(--lancer-lane-color, #3B82F6); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .lancer-connection-flow { animation: none; display: none; } }
 .lancer-lane { width: 260px; min-width: 260px; flex: 1 0 260px; overflow: clip; padding-left: 5px; }
 .lancer-lane-heading { position: relative; padding: 10px 0; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
 .lancer-lane-heading strong, .lancer-lane-heading small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
