@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useRef, useState, type ReactNode } from "react";
-import { stripAnsi } from "@/lib/ansi";
+import { memo, useId, useRef, useState, type ReactNode } from "react";
+import { isBlankAnsiLine, stripAnsi } from "@/lib/ansi";
 import type { ExtensionStatusItem, ExtensionWidgetItem, McpToolCatalog } from "@/lib/types";
 import { AnsiText } from "./AnsiText";
 import { ExtensionWidgets } from "./ExtensionWidgets";
@@ -45,11 +45,17 @@ export function isMcpExtensionStatus(status: ExtensionStatusItem): boolean {
 type StatusCell =
   | { kind: "text"; text: string; mcp?: true }
   | { kind: "command"; command: string; label: string };
-export function buildExtensionStatusCells(statuses: ExtensionStatusItem[]): StatusCell[] {
+
+/** A custom footer replaces status text. The page keeps interactive command cells. */
+export function buildExtensionStatusCells(
+  statuses: ExtensionStatusItem[],
+  options: { customFooter?: boolean } = {},
+): StatusCell[] {
   const cells: StatusCell[] = [];
   for (const item of sortedStatuses(statuses)) {
     const text = sanitizeExtensionStatusText(item.text);
     const command = extensionStatusCommand(item.key);
+    if (options.customFooter && !command) continue;
     if (command) {
       const label = stripAnsi(text).replace(/\s+/g, " ").trim();
       cells.push({ kind: "command", command, label: label || command });
@@ -59,9 +65,23 @@ export function buildExtensionStatusCells(statuses: ExtensionStatusItem[]): Stat
   }
   return cells;
 }
+
+/** The lines of an extension's `ctx.ui.setHeader()` component, at the top of the transcript. */
+export const ExtensionHeader = memo(function ExtensionHeader({ lines }: { lines: string[] | null }) {
+  if (!lines || lines.every(isBlankAnsiLine)) return null;
+  return (
+    <pre className="extension-header">
+      <AnsiText text={lines.join("\n")} />
+    </pre>
+  );
+});
+
 interface StatusBarProps {
   statuses: ExtensionStatusItem[];
   widgets?: ExtensionWidgetItem[];
+  /** The lines of an extension's custom footer, `null` without one. */
+  footer?: string[] | null;
+  /** Sends the command of a `command:` status. */
   onCommand?: (command: string) => void;
   commandsDisabled?: boolean;
   loadMcpTools?: () => Promise<McpToolCatalog | null>;
@@ -74,9 +94,11 @@ interface McpControls {
   toggle: () => void;
 }
 
-function renderStatusBar({ statuses, widgets = [], onCommand, commandsDisabled = false, mcpLabels = DEFAULT_MCP_LABELS }: StatusBarProps, mcp?: McpControls) {
-  const cells = buildExtensionStatusCells(statuses);
-  if (cells.length === 0 && widgets.length === 0) return null;
+function renderStatusBar({ statuses, widgets = [], footer = null, onCommand, commandsDisabled = false, mcpLabels = DEFAULT_MCP_LABELS }: StatusBarProps, mcp?: McpControls) {
+  const cells = buildExtensionStatusCells(statuses, { customFooter: footer !== null });
+  // A footer that draws nothing takes no room, as in pi's TUI.
+  const footerText = footer && !footer.every(isBlankAnsiLine) ? footer.join("\n") : null;
+  if (cells.length === 0 && widgets.length === 0 && !footerText) return null;
   const hasCommands = cells.some((cell) => cell.kind === "command");
   const plainStatusLine = cells.map((cell) => cell.kind === "text" ? stripAnsi(cell.text) : cell.label).join(" ");
   const statusLine = cells.length > 0 ? (
@@ -102,9 +124,16 @@ function renderStatusBar({ statuses, widgets = [], onCommand, commandsDisabled =
     </div>
   ) : null;
   return (
-    <div className={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}`}>
+    <div
+      className={`extension-status-shelf${widgets.length > 0 ? " has-widgets" : ""}${cells.length > 0 ? " has-status" : ""}${hasCommands ? " has-commands" : ""}${footerText ? " has-footer" : ""}`}
+    >
       {mcp?.panel}
       {widgets.length > 0 ? <ExtensionWidgets widgets={widgets}>{statusLine}</ExtensionWidgets> : statusLine}
+      {footerText && (
+        <pre className="extension-footer">
+          <AnsiText text={footerText} />
+        </pre>
+      )}
     </div>
   );
 }
@@ -159,5 +188,8 @@ function McpStatusBar(props: StatusBarProps) {
 }
 
 export function ExtensionStatusBar(props: StatusBarProps) {
-  return props.statuses.some(isMcpExtensionStatus) ? <McpStatusBar {...props} /> : renderStatusBar(props);
+  if (props.footer == null && props.statuses.some((status) => isMcpExtensionStatus(status) && stripAnsi(status.text).trim())) {
+    return <McpStatusBar {...props} />;
+  }
+  return renderStatusBar(props);
 }

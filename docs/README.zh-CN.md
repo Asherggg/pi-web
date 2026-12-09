@@ -19,7 +19,8 @@
 - **会话地图**：将工作区内的问答、分支和 fork 展示为可拖拽、可缩放的画布，并与原生 Pi 会话同步。
 - **网页配置**：无需离开 Pi Web，即可管理 Provider 登录和 API Key、模型、模型测试、插件包及技能。
 - **个性化设置**：选择本地背景图片并调整适配方式和显示强度，还可选择或上传完成提示音。
-- **英文、简体中文和繁体中文界面**：Pi Web 首次打开时跟随浏览器语言，也可在「设置 → 常规 → 语言」中切换语言。
+- **[Lancer 工作台](./lancer-workbench.md)**：在对话旁跟踪任务、分支和交付文件，按阶段配置模型和技能，并把任务加载到草稿中。
+- **英文、简体中文、繁体中文和韩语界面**：Pi Web 首次打开时跟随浏览器语言，也可在「设置 → 常规 → 语言」中切换语言。Lancer 工作台、会话地图和个性化设置等二开功能在韩语界面中显示英文。
 
 ## 快速开始
 
@@ -125,6 +126,15 @@ npx @agegr/pi-web@latest
 - **共享配置**：模型面板使用 pi 的模型、设置和凭据存储，因此两种界面都能看到相关更改。已打开的会话要再次选择该模型，才会应用保存后的模型修改。
 - **文件访问边界**：文件浏览器仅能访问在 Pi Web 中选择过的工作目录，以及它已识别的项目或会话根目录；它不是通用的文件系统浏览器。
 - **Git worktree**：切换器何时显示、如何创建 worktree，以及删除会产生什么影响，见 [Pi Web 里的 Worktree](./worktrees.zh-CN.md)。
+- **扩展的网页卡片**：pi 扩展可以把它的工具调用和命令画成聊天里或侧边标签页里的卡片，在 pi CLI 里仍是原来的 TUI。装上两个示例，再开一个新会话，它会提示你试什么：
+
+  ```bash
+  pi install npm:@agegr/pi-ask-user
+  pi install npm:@agegr/pi-tic-tac-toe
+  ```
+
+  `/ask-user-demo` 让 agent 用卡片问你几道选择题；`/tic-tac-toe` 打开一个和 agent 对弈的棋盘。自己写一个：见 [Integration Hooks](./integrations.md#web-cards-for-extension-tools-and-commands)。
+- **pi 插件**：为 pi CLI 写的插件可以直接用。怎么安装、显示在哪里、和终端有什么区别，见 [在 Pi Web 里使用 pi 插件](./extensions.zh-CN.md)。
 - **集成接口**：嵌入 Pi Web 的应用可以替换会话行的右键菜单，服务端的 pi 扩展可以让会话不因空闲被关闭；见 [Integration Hooks](./integrations.md)。
 
 ## 开发

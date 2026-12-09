@@ -340,7 +340,7 @@ export function PersonalizationConfig({ background, audio, onClose }: Props) {
                       onClick={() => void handleRemoveBackground()}
                       title={t("personalization.removeImage")}
                       aria-label={t("personalization.removeImage")}
-                      style={{ ...iconButtonStyle, color: "#ef4444", opacity: backgroundBusy ? 0.55 : 1 }}
+                      style={{ ...iconButtonStyle, color: "var(--danger)", opacity: backgroundBusy ? 0.55 : 1 }}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6" />
@@ -382,7 +382,7 @@ export function PersonalizationConfig({ background, audio, onClose }: Props) {
                 </div>
               </div>
             </div>
-            {backgroundError && <div role="alert" style={{ marginTop: 10, color: "#ef4444", fontSize: 11 }}>{backgroundError}</div>}
+            {backgroundError && <div role="alert" style={{ marginTop: 10, color: "var(--danger)", fontSize: 11 }}>{backgroundError}</div>}
           </section>
 
           <section style={{ padding: 18, borderTop: "1px solid var(--border)" }} aria-labelledby="personalization-sound-heading">
@@ -453,7 +453,7 @@ export function PersonalizationConfig({ background, audio, onClose }: Props) {
                       onClick={() => void handleRemoveSound()}
                       title={t("personalization.removeSound")}
                       aria-label={t("personalization.removeSound")}
-                      style={{ ...iconButtonStyle, color: "#ef4444", opacity: soundBusy ? 0.55 : 1 }}
+                      style={{ ...iconButtonStyle, color: "var(--danger)", opacity: soundBusy ? 0.55 : 1 }}
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                         <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6" />
@@ -494,7 +494,7 @@ export function PersonalizationConfig({ background, audio, onClose }: Props) {
                 />
               </div>
             </div>
-            {soundError && <div role="alert" style={{ marginTop: 10, color: "#ef4444", fontSize: 11 }}>{soundError}</div>}
+            {soundError && <div role="alert" style={{ marginTop: 10, color: "var(--danger)", fontSize: 11 }}>{soundError}</div>}
           </section>
         </div>
 

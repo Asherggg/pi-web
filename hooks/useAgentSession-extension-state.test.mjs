@@ -1,36 +1,63 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { deferred, renderSession, sessionRead } from "./__fixtures__/agent-session-harness.mjs";
 
-const source = readFileSync(new URL("./useAgentSession.ts", import.meta.url), "utf8");
-const chatWindowSource = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
-const loadStart = source.indexOf("  const applyLoadedStatusSnapshot = useCallback");
-const loadEnd = source.indexOf("  const loadContext = useCallback", loadStart);
-const loadSource = source.slice(loadStart, loadEnd);
+const statuses = [{ key: "mcp", text: "MCP ready" }];
+const widgets = [{ key: "work", lines: ["Working"], placement: "aboveEditor" }];
 
-test("hydrates extension status without waiting for the session transcript", () => {
-  assert.notEqual(loadStart, -1);
-  assert.notEqual(loadEnd, -1);
-  assert.match(loadSource, /const agentStatePromise = includeState/);
-  assert.match(loadSource, /applyLoadedStatusSnapshot\(sid, agentState, runId, usageRequestId\)/);
-  assert.match(loadSource, /liveState\.extensionStatuses !== undefined[\s\S]*?setExtensionStatuses/);
+test("a session's extension displays load before its transcript", async (t) => {
+  const history = deferred();
+  const catalog = { servers: [{ name: "fixture", status: "ready", tools: ["search"] }], totalTools: 1 };
+  const { hook, emit, step } = await renderSession(t, { server: {
+    read: () => history.promise,
+    state: () => ({ running: true, state: {
+      extensionStatuses: statuses,
+      extensionWidgets: widgets,
+      extensionFooter: ["Footer"],
+      extensionHeader: ["Header"],
+    } }),
+    commands: { get_mcp_tools: () => catalog },
+  } });
+  assert.equal(hook.result.loading, true);
+  assert.deepEqual(hook.result.extensionStatuses, statuses);
+  assert.deepEqual(hook.result.extensionWidgets, widgets);
+  assert.deepEqual(hook.result.extensionFooter, ["Footer"]);
+  assert.deepEqual(hook.result.extensionHeader, ["Header"]);
+  assert.deepEqual(await hook.result.loadMcpToolCatalog(), catalog);
 
-  const stateRequest = loadSource.indexOf("const agentStatePromise = includeState");
-  const transcriptRequest = loadSource.indexOf("const params = new URLSearchParams");
-  const immediateApply = loadSource.indexOf("applyLoadedStatusSnapshot(sid, agentState, runId, usageRequestId)");
-  const transcriptApply = loadSource.indexOf("setMessages(next.messages)");
-
-  assert.ok(stateRequest < transcriptRequest);
-  assert.ok(immediateApply < transcriptApply);
+  await emit({ type: "extension_ui_request", id: "status", method: "setStatus", statusKey: "mcp", statusText: "MCP updated" });
+  history.resolve(sessionRead("s1"));
+  await step();
+  assert.equal(hook.result.loading, false);
+  assert.deepEqual(hook.result.extensionStatuses, [{ key: "mcp", text: "MCP updated" }]);
 });
 
-test("keeps extension status visible while a long transcript is loading", () => {
-  const loadingStart = chatWindowSource.indexOf("  if (loading) {");
-  const loadingEnd = chatWindowSource.indexOf("  if (error) {", loadingStart);
-  const loadingSource = chatWindowSource.slice(loadingStart, loadingEnd);
+test("a parallel state read from an evicted wrapper cannot restore its old display", async (t) => {
+  const history = deferred();
+  const oldState = deferred();
+  let reads = 0;
+  const { hook, step } = await renderSession(t, { server: {
+    read: () => history.promise,
+    state: () => ++reads === 1 ? oldState.promise : { running: false },
+  } });
+  history.resolve(sessionRead("s1", { wrapperRebuilt: true }));
+  await step();
+  assert.equal(reads, 2);
+  assert.equal(hook.result.loading, false);
 
-  assert.notEqual(loadingStart, -1);
-  assert.notEqual(loadingEnd, -1);
+  oldState.resolve({ running: true, state: { isStreaming: true, extensionStatuses: statuses } });
+  await step();
+  assert.equal(hook.result.agentRunning, false);
+  assert.deepEqual(hook.result.extensionStatuses, []);
+});
+
+test("the transcript's loading screen renders the extension status bar", () => {
+  const source = readFileSync(new URL("../components/ChatWindow.tsx", import.meta.url), "utf8");
+  const start = source.indexOf("  if (loading) {");
+  const end = source.indexOf("  if (error) {", start);
+  assert.ok(start >= 0 && end > start);
+  const loadingSource = source.slice(start, end);
   assert.match(loadingSource, /<ExtensionStatusBar/);
   assert.match(loadingSource, /statuses=\{extensionStatuses\}/);
   assert.match(loadingSource, /loadMcpTools=\{loadMcpToolCatalog\}/);

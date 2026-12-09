@@ -366,7 +366,7 @@
 }
 
 .errorAnswer {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .cardFooter {
@@ -414,7 +414,7 @@
 }
 
 .error {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .notice {
@@ -425,10 +425,10 @@
   max-width: min(560px, calc(100% - 24px));
   padding: 7px 10px;
   transform: translateX(-50%);
-  border: 1px solid color-mix(in srgb, #d97706 35%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
   border-radius: 5px;
-  background: color-mix(in srgb, #d97706 10%, var(--bg-panel));
-  color: #d97706;
+  background: color-mix(in srgb, var(--warning) 10%, var(--bg-panel));
+  color: var(--warning);
   font-size: 10px;
 }
 
