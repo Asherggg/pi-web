@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
 import { decodeModule, decodeSteps, WorkbenchError, type WorkbenchModule, type WorkflowStep } from "@/lib/workbench/workflow";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 export interface WorkflowModel { id: string; provider: string; name: string }
 export interface WorkflowSkill { name: string; filePath: string; disableModelInvocation?: boolean }
 export function ModuleWorkflowEditor({ module, steps, template, models, skills, onSave, onClose }: {
@@ -45,7 +46,7 @@ export function ModuleWorkflowEditor({ module, steps, template, models, skills, 
         </section>)}
         <button type="button" disabled={draft.steps.length >= 8} onClick={() => setDraft({ ...draft, steps: [...draft.steps, { title: `${t("workbench.stage")} ${draft.steps.length + 1}`, goal: "", deliverables: "", skills: [] }] })}>{t("workbench.addStage")}</button>
       </fieldset>
-      {error && <p role="alert">{t(`workbench.${error}`)}</p>}
+      {error && <p role="alert">{t(workbenchMessageKey(`workbench.${error}`, "workbench.storage"))}</p>}
       <footer><button type="button" onClick={onClose} disabled={busy}>{t("workbench.cancel")}</button><button type="submit" disabled={busy}>{t("workbench.save")}</button></footer>
     </form>
   </dialog>, document.body);

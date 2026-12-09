@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import type { BackgroundController, BackgroundUploadError } from "@/hooks/useBackground";
-import type { AudioController, SoundUploadError } from "@/hooks/useAudio";
+import type { BackgroundController } from "@/hooks/useBackground";
+import type { AudioController } from "@/hooks/useAudio";
+import type { MessageKey } from "@/lib/i18n/types";
 import {
   MAX_BACKGROUND_STRENGTH,
   MIN_BACKGROUND_STRENGTH,
@@ -99,12 +100,11 @@ function Segment<T extends string>({
   );
 }
 
-function errorKey(prefix: "background" | "sound", error: unknown): string {
+function errorKey(prefix: "background" | "sound", error: unknown): MessageKey {
   const code = error instanceof Error ? error.message : "storage";
-  const knownBackground: readonly BackgroundUploadError[] = ["invalid-type", "too-large", "storage"];
-  const knownSound: readonly SoundUploadError[] = ["invalid-type", "too-large", "too-long", "decode", "storage"];
-  const known = prefix === "background" ? knownBackground : knownSound;
-  return `personalization.${prefix}Error.${known.includes(code as never) ? code : "storage"}`;
+  if (code === "invalid-type" || code === "too-large") return `personalization.${prefix}Error.${code}`;
+  if (prefix === "sound" && (code === "too-long" || code === "decode")) return `personalization.soundError.${code}`;
+  return `personalization.${prefix}Error.storage`;
 }
 
 export function PersonalizationConfig({ background, audio, onClose }: Props) {

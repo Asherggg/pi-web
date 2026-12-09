@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { TurnSnapshotList, TurnSnapshotDetail } from "@/lib/workbench/turn-snapshot";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 
 export function TurnSnapshotPanel({ sessionId, running }: { sessionId: string; running: boolean }) {
   const { t, locale } = useI18n();
@@ -68,7 +69,7 @@ export function TurnSnapshotPanel({ sessionId, running }: { sessionId: string; r
     <header><h3>{t("workbench.snapshots.title")}</h3><button disabled={busy} onClick={() => { void reload(); }} aria-label={t("workbench.snapshots.refresh")}>↻</button></header>
     <label className="lancer-snapshot-toggle"><input type="checkbox" checked={list?.enabled ?? false} disabled={busy || !list} onChange={() => { void toggle(); }} />{t("workbench.snapshots.record")}</label>
     <p className="lancer-help">{t("workbench.snapshots.futureOnly")}</p>
-    {error && <p role="alert">{t(`workbench.snapshotError.${error}`) === `workbench.snapshotError.${error}` ? t("workbench.snapshotError.storage") : t(`workbench.snapshotError.${error}`)}</p>}
+    {error && <p role="alert">{t(workbenchMessageKey(`workbench.snapshotError.${error}`, "workbench.snapshotError.storage"))}</p>}
     {list && !list.snapshots.length && <p>{t("workbench.snapshots.empty")}</p>}
     {!!list?.snapshots.length && <select aria-label={t("workbench.snapshots.select")} disabled={busy} value={detail?.snapshotId ?? ""} onChange={(event) => { if (event.target.value) void select(event.target.value); }}>
       <option value="">{t("workbench.snapshots.select")}</option>

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TaskLaneView } from "./TaskLaneView";
 import { taskTurns } from "@/lib/workbench/task-tree-view";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 import { TaskLineageOverlay } from "./TaskLineageOverlay";
 import { TurnSnapshotPanel } from "./TurnSnapshotPanel";
 import type { SessionInfo } from "@/lib/types";
@@ -53,7 +54,7 @@ export function TaskTreePanel({ graph, loading, error, scope, onScope, onRefresh
       const query = new URLSearchParams({ parentSessionId: lane.session.id, childSessionId: node.childSessionId, reportEntryId: node.reportEntryId });
       const response = await fetch(`/api/workbench/reviews?${query}`, { cache: "no-store" });
       const body = await response.json();
-      if (!response.ok) throw new Error(t(`workbench.${body.error ?? "reviewError"}`));
+      if (!response.ok) throw new Error(t(workbenchMessageKey(`workbench.${body.error}`, "workbench.reportUnavailable")));
       const current = body.evidence as ReportEvidence;
       if (!current.fingerprint || !current.resultEntryId) throw new Error(t("workbench.reportUnavailable"));
       if (reviewGeneration.current !== token) return;
@@ -71,7 +72,7 @@ export function TaskTreePanel({ graph, loading, error, scope, onScope, onRefresh
       if (reviewGeneration.current !== token) return;
       if (!response.ok) {
         if (response.status === 409) setReview(null);
-        throw new Error(t(`workbench.${body.error ?? "storage"}`));
+        throw new Error(t(workbenchMessageKey(`workbench.${body.error}`, "workbench.storage")));
       }
       setReview({ ...review, evidence: body.evidence, revision: body.revision });
       onRefresh();
@@ -87,7 +88,7 @@ export function TaskTreePanel({ graph, loading, error, scope, onScope, onRefresh
     <header><strong>{t("workbench.tree")}</strong><span><button type="button" onClick={onRefresh} aria-label={t("workbench.refresh")}>↻</button><button type="button" onClick={onClose} aria-label={t("workbench.close")}>×</button></span></header>
     <div className="lancer-tree-controls"><select aria-label={t("workbench.tree")} value={scope} onChange={(event) => onScope(event.target.value as TaskScope)}>{(["current", "family", "project"] as const).map((value) => <option value={value} key={value}>{t(`workbench.${value}`)}</option>)}</select>{onFullMap && <button type="button" onClick={onFullMap}>{t("workbench.fullMap")}</button>}</div>
     {actionError && <p role="alert">{actionError}</p>}
-    {error && <p role="alert">{t(`workbench.${error}`)} <button onClick={onRefresh}>{t("workbench.retry")}</button></p>}
+    {error && <p role="alert">{t(workbenchMessageKey(`workbench.${error}`, "workbench.historyError"))} <button onClick={onRefresh}>{t("workbench.retry")}</button></p>}
     {graph?.reviewsError && <p role="alert">{t("workbench.reviewsCorrupt")}</p>}
     {loading && !graph && <p role="status">{t("chat.loadingSession")}</p>}
     <div className="lancer-tree-summary" data-task-counts><span>{t("workbench.tree.counts", counts)}</span>{!following && <button type="button" data-task-jump-latest onClick={resume}>{t("workbench.tree.latest")}</button>}</div>

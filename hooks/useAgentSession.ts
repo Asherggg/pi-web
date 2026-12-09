@@ -34,6 +34,7 @@ import { sessionViewReadUrl, snapshotOfSessionRead } from "@/lib/session-view-pr
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { decodeWorkflow, WorkbenchError, type SessionWorkflow } from "@/lib/workbench/workflow";
 import { persistInitialWorkflow, readWorkflowDraft, writeWorkflowDraft } from "@/lib/workbench/draft-workflow";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
@@ -1921,7 +1922,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           try {
             await persistInitialWorkflow(sid, workflow);
           } catch (error) {
-            throw new Error(translate(`workbench.${error instanceof WorkbenchError ? error.code : "storage"}`));
+            const key = error instanceof WorkbenchError ? `workbench.${error.code}` : "workbench.storage";
+            throw new Error(translate(workbenchMessageKey(key, "workbench.storage")));
           }
         }
         if (selectedModel) {

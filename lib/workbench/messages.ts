@@ -32,3 +32,10 @@ const tw: Record<Keys, string> = { ...cn, "workbench.title": "Lancer 工作區",
   "workbench.skillLoadError": "技能目錄讀取失敗。", "workbench.deletedModuleHint": "模組已封存，此對話的流程仍保留。",
 };
 export const workbenchMessages = { en: { ...en, ...reviewMessages.en, ...snapshotMessages.en, ...treeMessages.en }, "zh-CN": { ...cn, ...reviewMessages["zh-CN"], ...snapshotMessages["zh-CN"], ...treeMessages["zh-CN"] }, "zh-TW": { ...tw, ...reviewMessages["zh-TW"], ...snapshotMessages["zh-TW"], ...treeMessages["zh-TW"] } };
+
+type WorkbenchMessageKey = keyof typeof workbenchMessages.en;
+
+/** Resolve dynamic error keys against the workbench's own message catalog. */
+export function workbenchMessageKey(key: string, fallback: WorkbenchMessageKey): WorkbenchMessageKey {
+  return Object.hasOwn(workbenchMessages.en, key) ? key as WorkbenchMessageKey : fallback;
+}

@@ -4,6 +4,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { useModuleWorkflow } from "@/hooks/useModuleWorkflow";
 import { workflowPrompt, WorkbenchError, type WorkbenchModule, type SessionWorkflow } from "@/lib/workbench/workflow";
 import { assignDraftModule } from "@/lib/workbench/draft-workflow";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 import type { ChatInputHandle } from "../ChatInput";
 import { ModuleWorkflowEditor, type WorkflowModel, type WorkflowSkill } from "./ModuleWorkflowEditor";
 export function ModuleWorkflowBar({ sessionId, draftWorkflow, onDraftWorkflowChange, cwd, busy, models, currentModel, onModelChange, composerRef, treeOpen, onToggleTree }: {
@@ -66,7 +67,12 @@ export function ModuleWorkflowBar({ sessionId, draftWorkflow, onDraftWorkflowCha
     if (!composerRef.current || composerRef.current.hasDraft()) throw new WorkbenchError("draftNotEmpty");
     if (!composerRef.current.insertIfEmpty(prompt)) throw new WorkbenchError("draftNotEmpty");
   });
-  const moduleName = (m: WorkbenchModule) => ["development", "research", "github"].includes(m.id) && ["Development", "Research", "Repository"].includes(m.name) ? t(`workbench.template${m.id[0].toUpperCase()}${m.id.slice(1)}`) : m.name;
+  const moduleName = (module: WorkbenchModule) => {
+    if (module.id === "development" && module.name === "Development") return t("workbench.templateDevelopment");
+    if (module.id === "research" && module.name === "Research") return t("workbench.templateResearch");
+    if (module.id === "github" && module.name === "Repository") return t("workbench.templateGithub");
+    return module.name;
+  };
   return <div className="lancer-workflow-bar" data-workbench-source>
     <div className="lancer-workbench-toolbar">
       {sessionId && <button type="button" onClick={onToggleTree} aria-expanded={treeOpen} aria-controls="lancer-task-tree">{t("workbench.tree")}</button>}
@@ -92,7 +98,7 @@ export function ModuleWorkflowBar({ sessionId, draftWorkflow, onDraftWorkflowCha
       </div><p className="lancer-help">{t("workbench.stageHint")}</p>
     </>}
     {selectedModule?.deleted && <p className="lancer-help">{t("workbench.deletedModuleHint")}</p>}
-    {(error || storageError) && <p role="alert">{t(`workbench.${error ?? storageError}`)}</p>}
+    {(error || storageError) && <p role="alert">{t(workbenchMessageKey(`workbench.${error ?? storageError}`, "workbench.storage"))}</p>}
     {editor && <ModuleWorkflowEditor module={editor.module} template={editor.template} steps={editor.template ? editor.module.steps : workflow?.steps ?? editor.module.steps} models={models} skills={skills} onClose={() => setEditor(null)} onSave={async (saved) => {
       if (editor.template) await mutate({ type: "save-module", module: saved });
       else await saveWorkflow({ moduleId: saved.id, steps: saved.steps });

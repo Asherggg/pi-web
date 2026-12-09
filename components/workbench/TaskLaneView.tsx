@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { TaskLane, TaskNode } from "@/lib/workbench/graph";
 import { currentTaskTurn, RECENT_TASK_TURNS, taskTurns, turnAnchorOwners, type TaskTreeRow } from "@/lib/workbench/task-tree-view";
 import { compactToolTarget } from "@/lib/workbench/task-tool-summary";
+import { workbenchMessageKey } from "@/lib/workbench/messages";
 import { taskLaneColor } from "@/hooks/task-light-anchors";
 import { isHiddenRelation } from "@/lib/session-family";
 import { useI18n } from "@/hooks/useI18n";
@@ -52,10 +53,10 @@ export function TaskLaneView({ lane, running, onOpen, onReview, onFork, onRefres
     <div className="lancer-lane-heading">
       {running && <svg className="light-running-border" style={{ "--light-color": taskLaneColor(session.id) } as React.CSSProperties} aria-hidden="true"><rect x="1" y="1" width="calc(100% - 2px)" height="calc(100% - 2px)" rx="5" pathLength="100" /></svg>}
       <strong title={session.name || session.firstMessage}>{session.name || session.firstMessage || session.id}</strong>
-      <small>{t(`workbench.${state}`)}</small>
+      <small>{t(state === "starting" ? "agentSwitcher.status.starting" : `workbench.${state}`)}</small>
       {lane.model && <span className="lancer-lane-model-source" title={lane.model} data-workbench-lane-model={session.id}><span className="lancer-model-glyph" aria-hidden="true" /><span className="lancer-lane-model-name">{lane.model}</span></span>}
     </div>
-    {lane.error && <p role="alert">{t(`workbench.${lane.error}`)} <button onClick={onRefresh}>{t("workbench.retry")}</button></p>}
+    {lane.error && <p role="alert">{t(workbenchMessageKey(`workbench.${lane.error}`, "workbench.historyError"))} <button onClick={onRefresh}>{t("workbench.retry")}</button></p>}
     {!turns.length && !lane.error && <p className="lancer-help">{t("workbench.empty")}</p>}
     {hiddenCount > 0 && <button type="button" className="lancer-earlier-turns" data-task-earlier onClick={() => setLimit((value) => value + RECENT_TASK_TURNS)}>{t("workbench.tree.earlier", { count: hiddenCount })}</button>}
     {visibleTurns.map((turn) => {
