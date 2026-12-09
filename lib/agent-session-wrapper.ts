@@ -1594,6 +1594,12 @@ export class AgentSessionWrapper {
         if (this.shellRunning) {
           throw refusal("Cannot navigate while a shell command is running", 409);
         }
+        // Opening the map's current node keeps the active branch, including an
+        // unanswered user message that Pi's edit navigation moves to its parent.
+        if (command.requireIdle === true && typeof command.targetId === "string"
+          && command.targetId === this.inner.sessionManager.getLeafId()) {
+          return { cancelled: false };
+        }
         // pi's navigateTree() asks `session_before_tree` handlers first: an earlier Stop
         // must not close their dialog before it shows. A Stop while it waits still lets the
         // move through (pi moves inside navigateTree() right after the hook); the page shows
