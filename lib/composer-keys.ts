@@ -43,6 +43,7 @@ export interface ComposerKeyState {
   canFollowUp: boolean;
   canAbort: boolean;
   hasPromptSuggestion?: boolean;
+  hasSuggestionHint?: boolean;
   /** Asked only on Esc: an argument completion (results shown or a request under way) takes it. */
   argumentCompletionOwnsEscape: () => boolean;
   /** The argument completions shown for the caret where it is now. */
@@ -171,9 +172,9 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     if (accepts && hash.items[hash.index]) return { type: "applyHash", index: hash.index };
   }
 
-  if (state.hasPromptSuggestion && !state.value && menusTakeKeys && !state.isStreaming && !state.extensionUiWaiting
+  if ((state.hasPromptSuggestion || state.hasSuggestionHint) && !state.value && menusTakeKeys && !state.isStreaming && !state.extensionUiWaiting
     && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    if (key === "Tab") return { type: "acceptSuggestion" };
+    if (key === "Tab" && state.hasPromptSuggestion) return { type: "acceptSuggestion" };
     if (key === "Escape") return { type: "dismissSuggestion" };
   }
 

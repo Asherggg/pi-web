@@ -180,6 +180,14 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
   }
 });
 
+test("a suggestion status can be dismissed but never accepted as a draft", () => {
+  const state = { ...keyState({ isStreaming: false }), hasSuggestionHint: true };
+  const event = { key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false };
+  assert.equal(composerKeyAction(event, state).type, "native");
+  assert.equal(composerKeyAction({ ...event, key: "Escape" }, state).type, "dismissSuggestion");
+  assert.equal(composerKeyAction({ ...event, key: "Escape", isComposing: true }, state).type, "native");
+});
+
 test("only a plain Tab accepts a visible prompt suggestion, after all composer menus", () => {
   const action = (event = {}, state = {}) => composerKeyAction({
     key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, ...event,

@@ -33,6 +33,8 @@ A page load puts the caret in the main composer once it renders, as pi's TUI edi
 ## Suggested prompts (`hooks/usePromptSuggestion.ts`)
 The browser setting `pi-web:prompt-suggestions` defaults to off. Only a new live reply can trigger a paid request. Give it one chance while the composer is empty and the page visible. Typing, composing, attaching a file or opening history dismisses the suggestion. Clearing a draft and turning the setting on later must leave old replies alone.
 
+Pending and short-lived outcome hints are placeholders too, never suggestions. Only a usable suggestion owns Tab. Escape dismisses either and cancels an outstanding request. Draft changes and component cleanup clear both the request and any hint timer.
+
 Show the suggestion as a wrapping placeholder. Plain Tab after menu handling or a tap on the badge calls `replaceTextareaRange()` so the native undo stack tracks the edit. Escape dismisses it. Keep it out of the draft and send path until accepted. `node e2e/prompt-suggestions.mjs` runs a production build with a temporary Pi directory and a local model fixture.
 
 ## The composer lines up with the transcript (`ChatWindow`, `ChatInput`)

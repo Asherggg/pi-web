@@ -570,7 +570,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       draftKey,
     ));
 
-  const { suggestion, dismiss: dismissSuggestion } = usePromptSuggestion(draftKey, suggestionReplyId,
+  const { suggestion, hint: suggestionHint, dismiss: dismissSuggestion } = usePromptSuggestion(draftKey, suggestionReplyId,
     !suggestionBlocked && !compact && !isStreaming && !isCompacting && !modelSwitching && !missingCwd && !builtinCommandPending
     && !value && !attachedImages.length && !pendingImageCountRef.current && !attachedReferences.length
     && !queuedMessages?.steering.length && !queuedMessages?.followUp.length && !historyMenuOpen
@@ -987,16 +987,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     });
   }, [draftKey]);
 
+  const suggestionPlaceholder = suggestion ?? (suggestionHint && t(suggestionHint));
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     if (ta.value) autoGrowTextarea(ta);
     else {
       ta.style.height = "auto";
-      if (suggestion) ta.style.height = `${ta.scrollHeight}px`;
+      if (suggestionPlaceholder) ta.style.height = `${ta.scrollHeight}px`;
       ta.style.overflowY = "hidden";
     }
-  }, [suggestion]);
+  }, [suggestionPlaceholder]);
 
   useLayoutEffect(resizeTextarea, [value, fontSize, uiFontFamily, uiWeight, resizeTextarea]);
 
@@ -1578,6 +1579,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         canSteer: Boolean(onSteer),
         canFollowUp: Boolean(onFollowUp),
         hasPromptSuggestion: Boolean(suggestion && !textarea?.value),
+        hasSuggestionHint: Boolean(suggestionHint && !textarea?.value),
         canAbort: Boolean(onAbort),
         argumentCompletionOwnsEscape: () => {
           const target = textarea && getArgumentCompletionTarget(textarea.value, textarea.selectionStart);
@@ -1681,7 +1683,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [suggestion, acceptSuggestion, dismissSuggestion, isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [suggestion, suggestionHint, acceptSuggestion, dismissSuggestion, isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {
@@ -2586,7 +2588,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
-                : suggestion ?? t("chat.messagePlaceholder")
+                : suggestionPlaceholder ?? t("chat.messagePlaceholder")
             }
             rows={1}
             style={{
