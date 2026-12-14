@@ -25,7 +25,9 @@ function post(id, replyId, type = "application/json") {
 test("bad requests and inactive sessions never start a runtime", async () => {
   assert.equal((await post("absent", "a", "text/plain")).status, 415);
   assert.equal((await post("absent", {})).status, 400);
-  assert.equal((await post("absent", "a")).status, 204);
+  const inactive = await post("absent", "a");
+  assert.equal(inactive.status, 204);
+  assert.equal(inactive.headers.get("X-Pi-Suggestion"), "skipped");
   assert.equal(registry.size, 0);
 });
 
@@ -100,8 +102,12 @@ test("one extra tool-free prediction per live reply updates usage for all tabs w
   assert.equal(faux.state.callCount, 2);
   const nextId = await ask("Thanks");
   assert.equal((await post(id, replyId)).status, 204);
-  assert.equal((await post(id, nextId)).status, 204);
-  assert.equal((await post(id, nextId)).status, 204);
+  for (let i = 0; i < 2; i++) {
+    const declined = await post(id, nextId);
+    assert.equal(declined.status, 204);
+    assert.equal(declined.headers.get("X-Pi-Suggestion"), "none");
+    assert.equal(await declined.text(), "");
+  }
   assert.equal(faux.state.callCount, 4);
   assert.equal(sm.getEntries().filter((e) => e.type === "usage" && e.kind === "prompt_suggestion").length, 2);
   assert.doesNotMatch(await readFile(sm.getSessionFile(), "utf8"), /Run the tests please|NONE/);

@@ -11,13 +11,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const replyId = body?.replyId;
   if (typeof replyId !== "string" || !replyId || replyId.length > 128) return new Response(null, { status: 400 });
 
+  const empty = (reason: string) => new Response(null, { status: 204, headers: { "X-Pi-Suggestion": reason } });
   const rpc = getLiveRpcSession(id);
-  if (!rpc || request.signal.aborted) return new Response(null, { status: 204 });
+  if (!rpc || request.signal.aborted) return empty("skipped");
   const current = () => getLiveRpcSession(id) === rpc && rpc.canSuggestPrompt(replyId);
-  const suggestion = await suggestNextPrompt(rpc.inner as unknown as AgentSession, replyId, {
+  const result = await suggestNextPrompt(rpc.inner as unknown as AgentSession, replyId, {
     current,
     signal: request.signal,
     onUsage: (leafId) => rpc.announceSuggestionUsage(replyId, leafId),
   });
-  return suggestion && current() && !request.signal.aborted ? Response.json({ suggestion }) : new Response(null, { status: 204 });
+  if (!current() || request.signal.aborted) return empty("skipped");
+  return "suggestion" in result ? Response.json(result) : empty(result.reason);
 }

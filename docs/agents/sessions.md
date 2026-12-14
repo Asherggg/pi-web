@@ -80,6 +80,8 @@ Session entries are pi's own types, re-exported from the SDK by `lib/types.ts`: 
 ## Suggested prompt usage (`lib/prompt-suggestion.ts`)
 `useAgentSession` matches a successful live `message_end` to the final saved entry after settlement. The suggestion route uses the live wrapper only. Pi appends the same message object it emitted, so `canSuggestPrompt()` can distinguish a fresh answer from reopened history. Multiple pages share one attempt per reply, including failures. `completeSimple()` gets recent visible text from the active branch with no tools.
 
+The 30-second deadline belongs to the shared attempt, not each reader. Empty responses remain HTTP 204; `X-Pi-Suggestion` carries only a fixed outcome, never provider error text, partial output or history. Do not retry when the model times out or hits its output limit.
+
 When the provider reports usage, `appendUsage("prompt_suggestion", …)` adds it to the session totals even if the model declined. The suggestion text stays out of the transcript and model context. The usage entry advances the leaf. `suggestion_usage` sends cumulative stats and the new leaf for `/clone` while preserving the loaded transcript pages and navigator tree.
 
 ## Session files can be fully rewritten
