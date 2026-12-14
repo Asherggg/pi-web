@@ -2544,9 +2544,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             ref={textareaRef}
             className="chat-input-textarea"
             dir="auto"
-            aria-label={compact ? t("chat.askInSideChat") : suggestion ? t("chat.messagePlaceholder") : undefined}
+            aria-label={compact ? t("chat.askInSideChat") : suggestion ? `${suggestion} — ${t("chat.acceptSuggestion")}` : undefined}
             aria-keyshortcuts={suggestion ? "Tab" : undefined}
-            aria-description={suggestion ? `${suggestion} — ${t("chat.acceptSuggestion")}` : undefined}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;

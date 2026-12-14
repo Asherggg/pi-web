@@ -77,6 +77,11 @@ Session entries are pi's own types, re-exported from the SDK by `lib/types.ts`: 
 
 `ServerAgentEvent` is what `AgentSessionWrapper.onEvent()` delivers: the SDK's `AgentSessionEvent` (three with a field pi-web adds) and `PiWebAgentEvent`. `AgentWireEvent` is what the page parses. `toClientAgentEvent()` takes the first and returns the second, and the stream's `encode()` accepts nothing else, so a field pi renames fails the typecheck where it is read, and an event pi adds is passed on only if it fits the wire union. Two places stay untyped on purpose: a message's `role` is compared with `"system"` as data (pi's message types name no such role, its transcripts hold one), and a message is cast once from pi's type to the display type (`wireMessageEvent()`), as the section above describes. The page's one cast is at `JSON.parse` in `lib/agent-event-connection.ts`.
 
+## Suggested prompt usage (`lib/prompt-suggestion.ts`)
+`useAgentSession` matches a successful live `message_end` to the final saved entry after settlement. The suggestion route uses the live wrapper only. Pi appends the same message object it emitted, so `canSuggestPrompt()` can distinguish a fresh answer from reopened history. Multiple pages share one attempt per reply, including failures. `completeSimple()` gets recent visible text from the active branch with no tools.
+
+When the provider reports usage, `appendUsage("prompt_suggestion", …)` adds it to the session totals even if the model declined. The suggestion text stays out of the transcript and model context. The usage entry advances the leaf. `suggestion_usage` sends cumulative stats and the new leaf for `/clone` while preserving the loaded transcript pages and navigator tree.
+
 ## Session files can be fully rewritten
 `parentSession` in the header is **display metadata only**, so rewriting the whole file (atomically, `writeSessionFileAtomicSync()`) is safe (pi does it in migrations); cascade-reparenting children on delete relies on this.
 

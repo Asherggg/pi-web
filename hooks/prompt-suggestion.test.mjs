@@ -110,6 +110,24 @@ test("usage events replace cumulative totals without adding rows or changing con
   assert.equal(hook.result.suggestionReplyId, "a1");
 });
 
+test("suggestion usage preserves the history cursor and advances the leaf used by /clone", async (t) => {
+  const { hook, emit, server, commands } = await prompt(t);
+  server.read = () => sessionRead("s1", { leafId: "a1", context: {
+    messages: [user, reply], entryIds: ["u1", "a1"], oldestEntryId: "u1", hasMore: true, turnsBefore: 30,
+  } });
+  server.commands.clone = () => ({ cancelled: true, byExtension: true });
+  await emit(end, settled, done);
+  const stats = hook.result.sessionStats;
+  await emit({ type: "suggestion_usage", replyId: "a1", leafId: "usage", stats },
+    { type: "suggestion_usage", replyId: "another", leafId: "stale", stats });
+  assert.equal(hook.result.historyCursor, "u1");
+  assert.equal(hook.result.earlierTurnCount, 30);
+  assert.equal(hook.result.hasEarlierMessages, true);
+  assert.equal(hook.result.activeLeafId, "a1");
+  await hook.result.handleBuiltinSlashCommand("/clone");
+  assert.equal(commands().findLast((command) => command.type === "clone").leafId, "usage");
+});
+
 test("only the successful final attempt invites a suggestion", async (t) => {
   const { hook, server, emit } = await prompt(t, failed);
   await emit({ ...end, willRetry: true });
