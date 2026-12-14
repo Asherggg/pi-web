@@ -22,7 +22,7 @@ test("closing Settings asks before discarding a model or sub-agent draft", async
 });
 
 test("signing out removes the stored drafts once the server signed out", async () => {
-  const panelSource = await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8");
+  const panelSource = (await readFile(new URL("./SettingsPanel.tsx", import.meta.url), "utf8")).replaceAll("\r\n", "\n");
   assert.match(
     panelSource,
     /if \(!response\.ok\) throw new Error\([^\n]*\);\n(?:\s*\/\/[^\n]*\n)*\s*clearStoredDrafts\(\);\n\s*window\.location\.replace\("\/login"\);/,
