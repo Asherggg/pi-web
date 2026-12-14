@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { DebugSuggestionFailure } from "./debug-types";
 import { SIDE_BOUNDARY_MESSAGE_TYPE } from "./session-family";
 import { sessionReferencesAsMentions } from "./session-reference-block";
 import { resolveTitleThinkingLevel } from "./session-title";
@@ -79,6 +80,20 @@ interface SuggestionRequest {
   current: () => boolean;
   signal: AbortSignal;
   onUsage: (leafId: string) => void;
+  onFailure?: (failure: DebugSuggestionFailure) => void;
+}
+
+// Provider messages can include secrets, URLs or echoed input. Only return fixed labels.
+function failureKind(status: number | null, error: unknown): DebugSuggestionFailure["kind"] {
+  if (status === 401 || status === 403) return "auth";
+  if (status === 429) return "rate-limit";
+  const message = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+  if (/max[_ -]?(?:output[_ -]?|completion[_ -]?)?tokens/i.test(message)) return "output-budget";
+  if (/reasoning|\beffort\b/i.test(message)) return "reasoning";
+  if (/session[_ -]?id|x-opencode-session|prompt_cache_key/i.test(message)) return "session";
+  if (/no api key|not configured|unauthori[sz]ed/i.test(message)) return "auth";
+  if (status !== null) return status >= 400 ? "http" : "stream";
+  return /fetch failed|connection|ECONN|timed? ?out|ENOTFOUND/i.test(message) ? "transport" : "runtime";
 }
 
 const latest = new WeakMap<AgentSession, Attempt>();
@@ -94,9 +109,12 @@ export async function suggestNextPrompt(session: AgentSession, replyId: string, 
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(PREDICTION_TIMEOUT_MS)]);
     // The SDK can return an error message or reject. Never expose provider error text.
-    const failure = (): Prediction => {
-      if (!signal.aborted) return { reason: "failed" };
-      return { reason: signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled" };
+    let status: number | null = null;
+    const failure = (error?: unknown): Prediction => {
+      if (signal.aborted) return { reason: signal.reason?.name === "TimeoutError" ? "timeout" : "cancelled" };
+      if (!request.current() || session.model !== model || !session.isIdle) return SKIPPED;
+      request.onFailure?.({ at: Date.now(), kind: failureKind(status, error), status });
+      return { reason: "failed" };
     };
     const entry: Attempt = {
       replyId, model, controller, readers: 0, leaf: sessionManager.getLeafId(), result: Promise.resolve(SKIPPED),
@@ -112,6 +130,10 @@ export async function suggestNextPrompt(session: AgentSession, replyId: string, 
       }, {
         sessionId: randomUUID(), maxTokens: Math.min(budget, model.maxTokens || budget),
         maxRetries: 0, cacheRetention: "none", signal,
+        onResponse: (response) => {
+          const code = response.status;
+          if (Number.isInteger(code) && code >= 100 && code <= 599) status = code;
+        },
         ...(thinking !== "off" ? { reasoning: thinking } : {}),
       });
       if (!request.current() || !session.isIdle || session.model !== model) return SKIPPED;
@@ -124,7 +146,7 @@ export async function suggestNextPrompt(session: AgentSession, replyId: string, 
       }
       if (signal.aborted) return failure();
       if (answer.stopReason === "length") return { reason: "limit" };
-      if (answer.stopReason !== "stop") return failure();
+      if (answer.stopReason !== "stop") return failure(answer.errorMessage);
       const suggestion = parsePromptSuggestion(answer.content.map((block) => block.type === "text" ? block.text : "").join(""));
       return suggestion ? { suggestion } : { reason: "none" };
     })().catch(failure);

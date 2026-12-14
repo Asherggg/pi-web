@@ -80,6 +80,10 @@ Session entries are pi's own types, re-exported from the SDK by `lib/types.ts`: 
 ## Suggested prompt usage (`lib/prompt-suggestion.ts`)
 `useAgentSession` matches a successful live `message_end` to the final saved entry after settlement. The suggestion route uses the live wrapper only. Pi appends the same message object it emitted, so `canSuggestPrompt()` can distinguish a fresh answer from reopened history. Multiple pages share one attempt per reply, including failures. `completeSimple()` gets recent visible text from the active branch with no tools.
 
+Predictions use a fresh request session ID and no cache. For openai-responses, Pi can send an implicit effort of none even when the gateway only accepts mapped efforts. Prefer the cheapest explicitly mapped level up to both the chat level and medium; otherwise use the title helper's usual minimum. With reasoning enabled, the Responses limit includes hidden tokens, so allow up to 1024 tokens instead of 160. The visible single-line limit stays at 160 characters.
+
+For a failed request, GET /api/agent/debug?session=<id> exposes session.wrapper.lastSuggestionFailure on the live wrapper. Keep only the most recent time, validated provider HTTP status (or null) and fixed category. Categories inferred from error text are diagnostic hints. Never persist provider messages, headers, payloads or URLs. Cancellation, skips and timeouts do not overwrite that failure.
+
 The 30-second deadline belongs to the shared attempt, not each reader. Empty responses remain HTTP 204; `X-Pi-Suggestion` carries only a fixed outcome, never provider error text, partial output or history. Do not retry when the model times out or hits its output limit.
 
 When the provider reports usage, `appendUsage("prompt_suggestion", …)` adds it to the session totals even if the model declined. The suggestion text stays out of the transcript and model context. The usage entry advances the leaf. `suggestion_usage` sends cumulative stats and the new leaf for `/clone` while preserving the loaded transcript pages and navigator tree.

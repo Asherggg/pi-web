@@ -42,6 +42,12 @@ export interface DebugWrapperIdle {
   forcedByStop: boolean;
 }
 
+export interface DebugSuggestionFailure {
+  at: number;
+  status: number | null;
+  kind: "auth" | "rate-limit" | "reasoning" | "output-budget" | "session" | "transport" | "http" | "stream" | "runtime";
+}
+
 export interface DebugWrapperSnapshot {
   sessionId: string;
   /** "closing" from the moment `shutdown()`/`destroy()` starts until it is disposed. */
@@ -64,6 +70,7 @@ export interface DebugWrapperSnapshot {
   /** Last SDK event and last command the wrapper saw (status reads, `get_state`, left out): their type only. */
   lastEvent: { type: string; at: number } | null;
   lastCommand: { type: string; at: number } | null;
+  lastSuggestionFailure?: DebugSuggestionFailure;
 }
 
 /** Process-wide history of one session id (survives the wrapper; bounded). */

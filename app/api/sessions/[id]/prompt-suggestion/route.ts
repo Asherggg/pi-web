@@ -19,6 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     current,
     signal: request.signal,
     onUsage: (leafId) => rpc.announceSuggestionUsage(replyId, leafId),
+    onFailure: (failure) => rpc.recordSuggestionFailure(failure),
   });
   if (!current() || request.signal.aborted) return empty("skipped");
   return "suggestion" in result ? Response.json(result) : empty(result.reason);

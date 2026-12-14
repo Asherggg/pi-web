@@ -41,7 +41,7 @@ import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
 import { getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
 import { resolveShellTools } from "./powershell-settings";
 import type { McpHost } from "./mcp-host";
-import type { DebugMcpHost, DebugWrapperSnapshot } from "./debug-types";
+import type { DebugMcpHost, DebugSuggestionFailure, DebugWrapperSnapshot } from "./debug-types";
 import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command";
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues";
@@ -368,6 +368,7 @@ export class AgentSessionWrapper {
   // Whether the last run ended because it was stopped (pi 1.1's `agent_settled.aborted`), not finished.
   private lastRunAborted = false;
   private lastLiveReply: SdkEvent<"message_end">["message"] | undefined;
+  private lastSuggestionFailure?: DebugSuggestionFailure;
   private readonly manualCompactionWork = new Set<Promise<void>>();
   private readonly compactWithoutContinuation: AgentSessionLike["compact"] | undefined;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
@@ -653,6 +654,10 @@ export class AgentSessionWrapper {
     return entry?.type === "message" && entry.message === this.lastLiveReply;
   }
 
+  recordSuggestionFailure(failure: DebugSuggestionFailure): void {
+    this.lastSuggestionFailure = failure;
+  }
+
   announceSuggestionUsage(replyId: string, leafId: string): void {
     const stats = computeSessionStats(sideOwnEntries(this.inner.sessionManager.getEntries()));
     this.emitPiWeb({ type: "suggestion_usage", replyId, leafId, stats });
@@ -713,6 +718,7 @@ export class AgentSessionWrapper {
       pendingUiRequests: this.ui.pendingUiRequests.size,
       customUis: this.ui.activeCustomUis.size,
       eventListeners: this.listeners.size,
+      ...(this.lastSuggestionFailure && { lastSuggestionFailure: this.lastSuggestionFailure }),
       lastEvent: this.lastEventType !== null && this.lastEventAt !== null
         ? { type: this.lastEventType, at: this.lastEventAt }
         : null,

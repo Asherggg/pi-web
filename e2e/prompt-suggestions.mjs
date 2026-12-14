@@ -62,10 +62,13 @@ const model = createServer(async (req, res) => {
     }
     if (rejectPrediction) {
       res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: { message: "private fixture details" } }));
+      res.end(JSON.stringify({ error: { message: "Invalid reasoning.effort: private fixture details" } }));
       return;
     }
-  } else report.requests++;
+  } else {
+    report.requests++;
+    if (responses && body.reasoning?.effort !== "max") report.errors.push("unexpected chat effort");
+  }
   const text = prediction ? (skip ? "NONE" : suggestion) : `已完成第 ${report.requests} 轮修改。要我再检查一下边界情况吗？`;
   await delay(prediction ? delayPrediction : delayAnswer);
   if (res.destroyed) return;
@@ -109,7 +112,8 @@ try {
   writeFileSync(file, [
     { type: "session", version: 3, id: sid, timestamp, cwd },
     { type: "model_change", id: "initial", parentId: null, timestamp, provider, modelId },
-    { type: "message", id: "question", parentId: "initial", timestamp, message: { role: "user", content: "检查翻页逻辑", timestamp: 1 } },
+    { type: "thinking_level_change", id: "level", parentId: "initial", timestamp, thinkingLevel: responses ? "max" : "off" },
+    { type: "message", id: "question", parentId: "level", timestamp, message: { role: "user", content: "检查翻页逻辑", timestamp: 1 } },
     { type: "message", id: "answer", parentId: "question", timestamp, message: {
       role: "assistant", content: [{ type: "text", text: "已有回复" }], timestamp: 2, provider, model: modelId, stopReason: "stop",
       api, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
@@ -122,7 +126,7 @@ try {
       thinkingLevelMap: responses ? { medium: "medium", high: "high", xhigh: "xhigh", max: "max" } : undefined }],
   } } }));
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: modelId,
-    defaultThinkingLevel: responses ? "max" : "off",
+    defaultThinkingLevel: "off",
     enabledModels: [`${provider}/${modelId}`], retry: { enabled: false }, compaction: { enabled: false } }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(path|home|userprofile|localappdata|appdata|systemroot|windir|comspec|pathext|temp|tmp|programfiles|programfiles\(x86\))$/i.test(key)));
   server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
@@ -261,6 +265,14 @@ try {
   const rejected = await rejection;
   assert.equal(rejected.status(), 204);
   assert.equal(rejected.headers()["x-pi-suggestion"], "failed");
+  const readFailure = async () => {
+    const debug = await (await fetch(base + "/api/agent/debug?session=" + sid)).json();
+    assert.doesNotMatch(JSON.stringify(debug), /private fixture details/);
+    return debug.session.wrapper.lastSuggestionFailure;
+  };
+  const failure = await readFailure();
+  assert.ok(Number.isFinite(failure.at));
+  assert.deepEqual(failure, { at: failure.at, kind: "reasoning", status: 400 });
   assert.equal(report.predictions, nextPrediction + 1);
   await input.press("Escape"); await idle();
   rejectPrediction = false;
@@ -283,6 +295,8 @@ try {
     report.checks.push("Tab moves focus while pending", "16s response accepted", "timeout without retry");
   }
   await ask(); await expectSuggestion();
+  assert.deepEqual(await readFailure(), failure);
+  report.checks.push("redacted diagnostic survives a new turn");
   await page.setViewportSize({ width: 390, height: 844 });
   await expectSuggestion();
   await delay(350);
@@ -303,11 +317,13 @@ try {
   const lines = readFileSync(file, "utf8");
   const entries = lines.trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(!lines.includes(suggestion));
+  assert.ok(!lines.includes("private fixture details"));
   const usages = entries.filter((row) => row.type === "usage" && row.kind === "prompt_suggestion");
   // Two cancellations, one provider rejection and (Responses only) a timeout have no usage.
   assert.equal(usages.length, count - (responses ? 4 : 3));
   assert.ok(usages.every((row) => row.usage.totalTokens === 30));
   assert.deepEqual(report.errors, []);
+  if (responses) report.checks.push("restored chat stays at max while predictions use medium");
   report.checks.push("no requests on reload", "saved preference", "disabled again", "usage only in history");
   console.log("PASS", report);
   writeFileSync(join(out, "result.json"), JSON.stringify(report, null, 2));
