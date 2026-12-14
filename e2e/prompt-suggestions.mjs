@@ -18,25 +18,56 @@ const sid = "suggestions-fixture";
 const sessionDir = join(dir, "sessions", "examples");
 const file = join(sessionDir, `2026-08-23T00-00-00-000Z_${sid}.jsonl`);
 const suggestion = "请补充两个边界用例，再跑一遍测试。";
-const report = { checks: [], requests: 0, predictions: 0, errors: [] };
+// --responses also exercises a slow reasoning provider and the full prediction deadline.
+const responses = process.argv.includes("--responses");
+const api = responses ? "openai-responses" : "openai-completions";
+const report = { api, checks: [], requests: 0, predictions: 0, errors: [] };
 let delayPrediction = 0;
 let delayAnswer = 50;
 let skip = false;
+let rejectPrediction = false;
+
+function sendResponses(res, modelId, text) {
+  const response = { id: "resp_fixture", model: modelId };
+  const part = { type: "output_text", text: "", annotations: [] };
+  const item = { type: "message", id: "msg_fixture", role: "assistant" };
+  const done = { ...item, status: "completed", content: [{ ...part, text }] };
+  const send = (type, fields) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
+  send("response.created", { response: { ...response, status: "in_progress" } });
+  send("response.output_item.added", { output_index: 0, item: { ...item, status: "in_progress", content: [] } });
+  send("response.content_part.added", { output_index: 0, content_index: 0, part });
+  send("response.output_text.delta", { output_index: 0, content_index: 0, delta: text });
+  send("response.output_item.done", { output_index: 0, item: done });
+  send("response.completed", { response: { ...response, status: "completed", output: [done],
+    usage: { input_tokens: 20, output_tokens: 10, total_tokens: 30 } } });
+  res.end();
+}
+
 const model = createServer(async (req, res) => {
   let input = "";
   for await (const chunk of req) input += chunk;
   const body = JSON.parse(input);
-  const prediction = body.messages.some((m) => (m.role === "system" || m.role === "developer") && m.content.includes("Predict the next message"));
+  const messages = responses ? body.input : body.messages;
+  const prediction = messages.some((m) => (m.role === "system" || m.role === "developer") && JSON.stringify(m.content).includes("Predict the next message"));
   if (prediction) {
     report.predictions++;
-    if (body.tools?.length || !body.messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("已完成"))) {
+    if (body.tools?.length || !messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("已完成"))) {
       report.errors.push("unexpected prediction input");
+    }
+    if (responses && (body.reasoning?.effort !== "none" || body.max_output_tokens !== 160)) {
+      report.errors.push("unexpected Responses prediction budget");
+    }
+    if (rejectPrediction) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "private fixture details" } }));
+      return;
     }
   } else report.requests++;
   const text = prediction ? (skip ? "NONE" : suggestion) : `已完成第 ${report.requests} 轮修改。要我再检查一下边界情况吗？`;
   await delay(prediction ? delayPrediction : delayAnswer);
   if (res.destroyed) return;
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+  if (responses) return sendResponses(res, body.model, text);
   const send = (delta, finish, usage) => res.write(`data: ${JSON.stringify({
     id: "local", object: "chat.completion.chunk", created: 1, model: body.model,
     choices: [{ index: 0, delta, finish_reason: finish }], usage,
@@ -78,13 +109,14 @@ try {
     { type: "message", id: "question", parentId: "initial", timestamp, message: { role: "user", content: "检查翻页逻辑", timestamp: 1 } },
     { type: "message", id: "answer", parentId: "question", timestamp, message: {
       role: "assistant", content: [{ type: "text", text: "已有回复" }], timestamp: 2, provider, model: modelId, stopReason: "stop",
-      api: "openai-completions", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+      api, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
     } },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n");
   writeFileSync(join(dir, "models.json"), JSON.stringify({ providers: { [provider]: {
-    baseUrl: `http://127.0.0.1:${modelPort}/v1`, apiKey: "fixture", api: "openai-completions",
-    models: [{ id: modelId, name: "本机模拟模型", reasoning: false, input: ["text", "image"], contextWindow: 128000, maxTokens: 2048 }],
+    baseUrl: `http://127.0.0.1:${modelPort}/v1`, apiKey: "fixture", api,
+    models: [{ id: modelId, name: "本机模拟模型", reasoning: responses, input: ["text", "image"], contextWindow: 128000, maxTokens: 2048,
+      thinkingLevelMap: responses ? { medium: "medium", high: "high", xhigh: "xhigh", max: "max" } : undefined }],
   } } }));
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: modelId,
     enabledModels: [`${provider}/${modelId}`], retry: { enabled: false }, compaction: { enabled: false } }));
@@ -126,6 +158,12 @@ try {
     await until(() => report.requests === seq, `prompt ${seq}`);
   };
   const idle = async () => until(async () => (await input.getAttribute("placeholder"))?.startsWith("消息…"), "idle input");
+  const expectHint = async (hint, timeout) => {
+    await until(async () => (await input.getAttribute("placeholder")) === hint, hint, timeout);
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await input.getAttribute("aria-keyshortcuts"), null);
+    assert.equal(await badge.count(), 0);
+  };
   const expectSuggestion = async () => {
     await badge.waitFor();
     assert.equal(await input.inputValue(), "");
@@ -182,12 +220,19 @@ try {
   delayAnswer = 40;
   delayPrediction = 700;
   await ask(); await until(() => report.predictions === before + 1, "in-flight prediction");
+  await expectHint("正在生成建议…");
   await input.fill("我自己来写"); await delay(900);
   assert.equal(await input.inputValue(), "我自己来写");
   await input.fill(""); await delay(300);
   assert.equal(await badge.count(), 0);
   assert.equal(report.predictions, before + 1);
-  report.checks.push("late response discarded");
+  report.checks.push("pending placeholder", "late response discarded");
+  await ask(); await until(() => report.predictions === before + 2, "cancellable prediction");
+  await expectHint("正在生成建议…");
+  await input.press("Escape"); await idle(); await delay(900);
+  assert.equal(await badge.count(), 0);
+  assert.equal(report.predictions, before + 2);
+  report.checks.push("Escape cancels a pending prediction");
   delayPrediction = 0;
   await ask(); await expectSuggestion();
   await input.dispatchEvent("compositionstart");
@@ -203,8 +248,36 @@ try {
   skip = true;
   const nextPrediction = report.predictions + 1;
   await ask(); await until(() => report.predictions === nextPrediction, "model declines");
+  await expectHint("本轮暂无建议");
   await idle(); await delay(350); assert.equal(await badge.count(), 0);
   skip = false;
+  rejectPrediction = true;
+  const rejection = page.waitForResponse((response) => response.url().endsWith("/prompt-suggestion"));
+  await ask(); await expectHint("建议请求失败");
+  const rejected = await rejection;
+  assert.equal(rejected.status(), 204);
+  assert.equal(rejected.headers()["x-pi-suggestion"], "failed");
+  assert.equal(report.predictions, nextPrediction + 1);
+  await input.press("Escape"); await idle();
+  rejectPrediction = false;
+  report.checks.push("decline hint clears automatically", "redacted provider failure without retry");
+  if (responses) {
+    delayPrediction = 16_000;
+    await ask(); await expectHint("正在生成建议…");
+    await page.screenshot({ path: join(out, "pending.png") });
+    await input.press("Tab");
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await input.evaluate((el) => document.activeElement === el), false);
+    await badge.waitFor({ timeout: 25_000 });
+    await expectSuggestion(); await input.press("Escape");
+    delayPrediction = 32_000;
+    await ask(); await expectHint("正在生成建议…");
+    await expectHint("生成建议超时", 40_000);
+    await idle();
+    assert.equal(report.predictions, nextPrediction + 3);
+    delayPrediction = 0;
+    report.checks.push("Tab moves focus while pending", "16s response accepted", "timeout without retry");
+  }
   await ask(); await expectSuggestion();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectSuggestion();
@@ -227,7 +300,8 @@ try {
   const entries = lines.trim().split("\n").map((line) => JSON.parse(line));
   assert.ok(!lines.includes(suggestion));
   const usages = entries.filter((row) => row.type === "usage" && row.kind === "prompt_suggestion");
-  assert.equal(usages.length, count - 1, "one in-flight request cancelled before usage arrived");
+  // Two cancellations, one provider rejection and (Responses only) a timeout have no usage.
+  assert.equal(usages.length, count - (responses ? 4 : 3));
   assert.ok(usages.every((row) => row.usage.totalTokens === 30));
   assert.deepEqual(report.errors, []);
   report.checks.push("no requests on reload", "saved preference", "disabled again", "usage only in history");
