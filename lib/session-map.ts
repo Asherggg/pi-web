@@ -1,3 +1,4 @@
+import { shortenText } from "./text-cut";
 import type {
   AssistantMessage,
   SessionEntry,
@@ -78,8 +79,7 @@ interface TurnProjection {
 
 function boundedText(text: string, maxLength = SESSION_MAP_MAX_TEXT): string {
   const normalized = text.replace(/\r\n/g, "\n").trim();
-  if (normalized.length <= maxLength) return normalized;
-  return `${normalized.slice(0, maxLength - 1)}…`;
+  return shortenText(normalized, maxLength);
 }
 
 function textFromContent(content: unknown): string {
