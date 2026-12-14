@@ -42,6 +42,7 @@ export interface ComposerKeyState {
   canSteer: boolean;
   canFollowUp: boolean;
   canAbort: boolean;
+  hasPromptSuggestion?: boolean;
   /** Asked only on Esc: an argument completion (results shown or a request under way) takes it. */
   argumentCompletionOwnsEscape: () => boolean;
   /** The argument completions shown for the caret where it is now. */
@@ -62,6 +63,8 @@ export type ComposerKeyAction =
   | { type: "native" }
   /** Swallowed: Enter just after a composition ended. */
   | { type: "prevent" }
+  | { type: "acceptSuggestion" }
+  | { type: "dismissSuggestion" }
   | { type: "dismissArgumentCompletion" }
   | { type: "selectArgumentCompletion"; index: number }
   | { type: "applyArgumentCompletion"; index: number }
@@ -166,6 +169,12 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     if (key === "ArrowUp") return { type: "selectHash", index: cycleListIndex(hash.index, hash.items.length, -1) };
     if (key === "Escape") return { type: "closeHash" };
     if (accepts && hash.items[hash.index]) return { type: "applyHash", index: hash.index };
+  }
+
+  if (state.hasPromptSuggestion && !state.value && menusTakeKeys && !state.isStreaming && !state.extensionUiWaiting
+    && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    if (key === "Tab") return { type: "acceptSuggestion" };
+    if (key === "Escape") return { type: "dismissSuggestion" };
   }
 
   if (key === "ArrowUp" && !isComposing && !state.isStreaming && history.items.length > 0 && state.value.trim().length === 0) {

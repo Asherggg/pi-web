@@ -50,6 +50,7 @@ import { ImagePreview } from "./ImagePreview";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useEnterSendMode } from "@/hooks/useEnterSendMode";
+import { usePromptSuggestion } from "@/hooks/usePromptSuggestion";
 import { useI18n } from "@/hooks/useI18n";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
@@ -169,6 +170,8 @@ interface Props {
   onSoundToggle?: () => void;
   onAudioUnlock?: () => void;
   draftKey?: string;
+  suggestionReplyId?: string;
+  suggestionBlocked?: boolean;
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
   /** Files picked with the attach button, handled like files dropped onto the chat. Without it the button takes images only. */
@@ -465,7 +468,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
-  draftKey,
+  draftKey, suggestionReplyId, suggestionBlocked,
   cwd,
   onAttachFiles,
   compact = false,
@@ -566,6 +569,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       textareaRef.current?.selectionEnd ?? 0,
       draftKey,
     ));
+
+  const { suggestion, dismiss: dismissSuggestion } = usePromptSuggestion(draftKey, suggestionReplyId,
+    !suggestionBlocked && !compact && !isStreaming && !isCompacting && !modelSwitching && !missingCwd && !builtinCommandPending
+    && !value && !attachedImages.length && !pendingImageCountRef.current && !attachedReferences.length
+    && !queuedMessages?.steering.length && !queuedMessages?.followUp.length && !historyMenuOpen
+    && !extensionUiOpen && !extensionUiWaiting && !isComposingRef.current);
+  const acceptSuggestion = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!suggestion || !ta || ta.value || ta.readOnly || isComposingRef.current || pendingPasteRef.current || ta.matches(":disabled")
+      || attachedImagesRef.current.length || attachedReferencesRef.current.length || pendingImageCountRef.current) return;
+    dismissSuggestion();
+    replaceTextareaRange(ta, 0, 0, suggestion);
+  }, [dismissSuggestion, suggestion]);
 
   // A referenced session joins the composer as a chip: its text never enters the
   // textarea, so the draft stays the user's own words and the token is built
@@ -841,6 +857,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       .filter((f) => f.type.startsWith("image/") && f.size <= MAX_ATTACHED_IMAGE_BYTES)
       .slice(0, remaining);
     if (!imageFiles.length) return;
+    dismissSuggestion();
     pendingImageCountRef.current += imageFiles.length;
     try {
       const newImages = await Promise.all(
@@ -859,7 +876,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     } finally {
       pendingImageCountRef.current -= imageFiles.length;
     }
-  }, [compact]);
+  }, [compact, dismissSuggestion]);
 
   const handleFilePick = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     attachPickedFiles(e.target, onAttachFiles, processImageFiles);
@@ -976,9 +993,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     if (ta.value) autoGrowTextarea(ta);
     else {
       ta.style.height = "auto";
+      if (suggestion) ta.style.height = `${ta.scrollHeight}px`;
       ta.style.overflowY = "hidden";
     }
-  }, []);
+  }, [suggestion]);
 
   useLayoutEffect(resizeTextarea, [value, fontSize, uiFontFamily, uiWeight, resizeTextarea]);
 
@@ -1559,6 +1577,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         extensionUiWaiting,
         canSteer: Boolean(onSteer),
         canFollowUp: Boolean(onFollowUp),
+        hasPromptSuggestion: Boolean(suggestion && !textarea?.value),
         canAbort: Boolean(onAbort),
         argumentCompletionOwnsEscape: () => {
           const target = textarea && getArgumentCompletionTarget(textarea.value, textarea.selectionStart);
@@ -1587,6 +1606,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       e.preventDefault();
       switch (action.type) {
         case "prevent":
+          return;
+        case "acceptSuggestion":
+          acceptSuggestion();
+          return;
+        case "dismissSuggestion":
+          dismissSuggestion();
           return;
         case "dismissArgumentCompletion":
           if (currentArgumentSnapshot) argumentCompletionSuppressedRef.current = currentArgumentSnapshot;
@@ -1656,7 +1681,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           return;
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
+    [suggestion, acceptSuggestion, dismissSuggestion, isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, extensionUiWaiting, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, closeSlashMenu, closeAtMenu, closeHashMenu, setSlashActiveIndex, setAtActiveIndex, setHashActiveIndex]
   );
 
   const handleInput = useCallback(() => {
@@ -2519,7 +2544,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             ref={textareaRef}
             className="chat-input-textarea"
             dir="auto"
-            aria-label={compact ? t("chat.askInSideChat") : undefined}
+            aria-label={compact ? t("chat.askInSideChat") : suggestion ? t("chat.messagePlaceholder") : undefined}
+            aria-keyshortcuts={suggestion ? "Tab" : undefined}
+            aria-description={suggestion ? `${suggestion} — ${t("chat.acceptSuggestion")}` : undefined}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;
@@ -2538,6 +2565,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
             onKeyDown={handleKeyDown}
             onCompositionStart={() => {
+              dismissSuggestion();
               isComposingRef.current = true;
               invalidateArgumentCompletion();
             }}
@@ -2559,7 +2587,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
-                : t("chat.messagePlaceholder")
+                : suggestion ?? t("chat.messagePlaceholder")
             }
             rows={1}
             style={{
@@ -2580,6 +2608,20 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
           />
 
+          {suggestion && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={t("chat.acceptSuggestion")}
+              title={t("chat.acceptSuggestion")}
+              className="cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text"
+              style={{ flexShrink: 0, minHeight: isMobile ? 40 : 26, minWidth: 40, border: "1px solid var(--border)", borderRadius: 6, fontSize: 12 }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={acceptSuggestion}
+            >
+              Tab
+            </button>
+          )}
           {isStreaming && !bashMode ? (
             <div style={{ display: "flex", alignItems: "stretch", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>
               {onSideChat && (

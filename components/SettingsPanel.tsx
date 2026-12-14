@@ -15,6 +15,7 @@ import {
   useChatAppearance,
 } from "@/hooks/useChatAppearance";
 import { useEnterSendMode, setEnterSendMode } from "@/hooks/useEnterSendMode";
+import { promptSuggestions } from "@/hooks/usePromptSuggestion";
 import { useFilesPlacement, setFilesPlacement } from "@/hooks/useFilesPlacement";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { clearStoredDrafts } from "@/lib/draft-store";
@@ -78,6 +79,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const { preference, setThemePreference } = useTheme();
   const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
   const enterSendMode = useEnterSendMode();
+  const suggestionsEnabled = promptSuggestions.use() === "on";
   const filesPlacement = useFilesPlacement();
   const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
@@ -391,6 +393,20 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
               checked={quoteSelectionEnabled}
               label={t("settings.quoteSelection")}
               onChange={onQuoteSelectionChange}
+            />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <div>
+              <span>{t("settings.promptSuggestions")}</span>
+              <p id="prompt-suggestions-help" className="settings-general-description" style={{ margin: "4px 0 0" }}>
+                {t("settings.promptSuggestionsHelp")}
+              </p>
+            </div>
+            <ConfigSwitch
+              checked={suggestionsEnabled}
+              label={t("settings.promptSuggestions")}
+              describedBy="prompt-suggestions-help"
+              onChange={(enabled) => promptSuggestions.set(enabled ? "on" : "off")}
             />
           </div>
           <div className="settings-chat-option settings-chat-switch-option" role="radiogroup" aria-label={t("settings.enterSendMode")}>

@@ -35,6 +35,8 @@ export interface ChatDropTarget {
   addNotice: (notice: { type: NoticeType; message: string }) => void;
   t: Translate;
   onFilesUploaded?: () => void;
+  /** Keep the composer reserved until a pending upload has inserted its mention. */
+  onUploadingChange?: (pending: boolean) => void;
   /** The file API's upload; passed in by tests. */
   upload?: typeof uploadFiles;
 }
@@ -102,7 +104,10 @@ export function dropIntoChat(
   }
   const { images, uploads } = splitDroppedItems(items);
   if (images.length > 0) composer?.addImages(images);
-  if (uploads.length > 0) void uploadDroppedItems(uploads, target);
+  if (uploads.length > 0) {
+    target.onUploadingChange?.(true);
+    void uploadDroppedItems(uploads, target).finally(() => target.onUploadingChange?.(false));
+  }
 }
 
 /** Files picked with the composer's attach button, dropped on the chat. */

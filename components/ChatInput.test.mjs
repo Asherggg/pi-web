@@ -180,6 +180,25 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
   }
 });
 
+test("only a plain Tab accepts a visible prompt suggestion, after all composer menus", () => {
+  const action = (event = {}, state = {}) => composerKeyAction({
+    key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, ...event,
+  }, { ...keyState({ isStreaming: false, ...state }), hasPromptSuggestion: true }).type;
+  assert.equal(action(), "acceptSuggestion");
+  assert.equal(action({ key: "Escape" }), "dismissSuggestion");
+  for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey", "isComposing"]) {
+    assert.equal(action({ [modifier]: true }), "native", modifier);
+  }
+  for (const state of [{ value: " " }, { extensionUiOpen: true }, { extensionUiWaiting: true }, { isStreaming: true }]) {
+    assert.equal(action({}, state), "native");
+  }
+  assert.equal(action({}, { argumentCompletions: [{}] }), "applyArgumentCompletion");
+  assert.equal(action({}, { historyMenuOpen: true }), "applyHistory");
+  assert.equal(action({}, { slashMenuOpen: true, slashQuery: "help" }), "applySlash");
+  assert.equal(action({}, { atMenuOpen: true, atQuery: {} }), "applyAt");
+  assert.equal(action({}, { hashMenuOpen: true, hashQuery: {}, hashMatches: [{}] }), "applyHash");
+});
+
 test("file mention insertion uses one native undoable edit", () => {
   const originalDocument = globalThis.document;
   const calls = [];

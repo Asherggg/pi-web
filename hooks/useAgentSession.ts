@@ -379,6 +379,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [streamingStore] = useState(createStreamingStore);
   const dispatch = streamingStore.dispatch;
   const [agentRunning, setAgentRunning] = useState(false);
+  // Only a reply seen live can invite a suggestion. Wait for the normal end-of-run
+  // read to supply its entry id, even if that read lands after prompt_done.
+  const liveReplyRef = useRef<number | null>(null);
+  const [settledReply, setSettledReply] = useState<number | null>(null);
   const [bashRunning, setBashRunning] = useState(false);
   const [pendingBash, setPendingBash] = useState<PendingBash | null>(null);
   const [toolPreset, setToolPreset] = useState<ToolPreset>(CONFIGURED_TOOL_PRESET);
@@ -1245,8 +1249,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const releaseUnconfirmedSendRef = useRef(releaseUnconfirmedSend);
   releaseUnconfirmedSendRef.current = releaseUnconfirmedSend;
 
-  const settleUiStage = useCallback(() => {
+  const settleUiStage = useCallback((end?: AgentEndInfo) => {
     const wasRunning = agentRunningRef.current;
+    // The idle poll and the stream may settle the same run. A second success
+    // has no live message of its own and must leave the first one's id intact.
+    if (end?.aborted || end?.subagentsActive) setSettledReply(null);
+    else if (wasRunning) setSettledReply(liveReplyRef.current);
+    liveReplyRef.current = null;
     agentRunningRef.current = false;
     setAgentRunning(false);
     setAgentPhase(null);
@@ -1521,6 +1530,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       }
       case "agent_start":
+        liveReplyRef.current = null;
+        setSettledReply(null);
         markPromptLanded();
         cancelEventStreamGrace();
         sdkAgentActiveRef.current = true;
@@ -1565,10 +1576,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "agent_settled": {
         const agentWasActive = sdkAgentActiveRef.current;
         sdkAgentActiveRef.current = false;
+        if (event.aborted || event.subagentsActive) liveReplyRef.current = null;
         if (!agentWasActive || rpcPromptPendingRef.current) break;
 
         const sid = sessionIdRef.current;
-        const wasRunning = settleUiStage();
+        const wasRunning = settleUiStage({ aborted: !!event.aborted, subagentsActive: event.subagentsActive });
         setIsCompacting(false);
         if (sid) {
           // agent_end already let go of the older reads, and the read it started
@@ -1598,12 +1610,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           // command's prompt_done. Keep that active stage visible and let its
           // agent_settled event perform the next completion transition.
           if (!sdkAgentActiveRef.current) {
-            settleUiStage();
+            settleUiStage({ aborted: !!event.aborted, subagentsActive: event.subagentsActive });
             if (sid) scheduleEventStreamClose(sid);
           }
         }
         break;
       case "prompt_error":
+        liveReplyRef.current = null;
+        setSettledReply(null);
         addNotice({ type: "error", message: event.errorMessage || "Command failed" });
         break;
       case "extension_error":
@@ -1640,6 +1654,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         onStreamOutput?.();
         break;
       }
+      case "suggestion_usage": {
+        // This metadata advances pi's leaf but adds no transcript row. Keep the
+        // loaded pages and the navigator's tree, as for an idle append above.
+        const { replyId, leafId, stats } = event;
+        if (!agentRunningRef.current && entryIdsRef.current.at(-1) === replyId) {
+          appendedLeafRef.current = { base: activeLeafIdRef.current, lastEntryId: replyId, leafId };
+          setData((prev) => prev && { ...prev, stats });
+          setSessionStatsOverride(null);
+        }
+        break;
+      }
       case "user_message_entry": {
         // The entry pi appended for the user message_end just before (#1746).
         const delivered = deliveredUserMessageRef.current;
@@ -1663,6 +1688,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (isSystemMessageEvent(event)) break;
         const completed = event.message;
+        liveReplyRef.current = completed.role === "assistant" && completed.stopReason === "stop"
+          && completed.content.some((block) => block.type === "text" && block.text.trim())
+          ? completed.timestamp ?? null : null;
         if (completed.role === "user") {
           // Delivered steering/follow-up messages surface here as user
           // messages. The run's initial prompt also emits one, but handleSend
@@ -1912,6 +1940,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     optimisticUserMessageKeyRef.current = userKey;
     optimisticUserMessageRef.current = userMsg;
     promptRunIdRef.current = promptRunId;
+    liveReplyRef.current = null;
+    setSettledReply(null);
     agentRunningRef.current = true;
     setAgentRunning(true);
     setAgentPhase(isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" });
@@ -2120,6 +2150,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       return;
     }
+    liveReplyRef.current = null;
     try {
       // Stop takes the queued messages back for the composer, as Esc does in pi's TUI,
       // with the prompts parked behind a compaction (and their images), as Recall does.
@@ -2192,6 +2223,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (bashRunningRef.current) return false;
     const sid = sessionIdRef.current;
     if (!sid) return false;
+    setSettledReply(null);
     try {
       const result = await sendAgentCommand<{ cancelled?: boolean }>(sid, {
         type: "navigate_tree",
@@ -2216,6 +2248,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     // leaf itself when it is a user or custom message moves the leaf to its parent,
     // as "Edit from here" means, which would drop that message from the context.
     if (leafId === activeLeafId) return;
+    setSettledReply(null);
     setActiveLeafId(leafId);
     const sid = sessionIdRef.current;
     if (!sid) return;
@@ -2740,8 +2773,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     [entryIds, messages.length, messageKeyAliases],
   );
 
+  const tail = messages.at(-1);
+  const suggestionReplyId = settledReply !== null && !agentRunning && tail?.role === "assistant"
+    && tail.timestamp === settledReply && entryIds.length === messages.length ? entryIds.at(-1) : undefined;
+
   return {
     // State
+    suggestionReplyId,
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,

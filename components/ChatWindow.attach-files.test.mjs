@@ -53,6 +53,20 @@ function folder(name, children) {
   };
 }
 
+test("a file reserves the composer while its upload is pending, including failed uploads", async () => {
+  const upload = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const pending = [];
+  attachFilesToChat([report], {
+    cwd: "/project", t: (key) => key, addNotice() {}, upload: () => upload.promise,
+    onUploadingChange(active) { pending.push(active); if (!active) finished.resolve(); },
+  });
+  assert.deepEqual(pending, [true]);
+  upload.resolve({ status: 500, data: { error: "offline" } });
+  await finished.promise;
+  assert.deepEqual(pending, [true, false]);
+});
+
 test("the attach button sends picked files down the chat drop path (#1101)", async () => {
   const mixed = await attach([photo, report, log], {
     response: { status: 207, data: { uploaded: ["report.pdf"], skipped: ["server.log"] } },

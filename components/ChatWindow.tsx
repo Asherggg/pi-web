@@ -383,7 +383,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [toolbarFeed, onToolbarFeed]);
 
   const {
-    loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    suggestionReplyId, loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
@@ -814,7 +814,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // Images attach to the prompt; other files and folders are uploaded into the
   // working directory and mentioned (lib/chat-drop.ts). The composer's attach
   // button takes the same path, for phones that cannot drop files.
+  const [pendingUploads, setPendingUploads] = useState(0);
   const dropTarget = useMemo<ChatDropTarget>(() => ({
+    onUploadingChange: (pending) => setPendingUploads((count) => count + (pending ? 1 : -1)),
     cwd: session?.cwd ?? newSessionCwd,
     composerRef,
     addNotice,
@@ -1027,6 +1029,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onFollowUp={agentRunning ? handleFollowUp : undefined}
       onPromptWithStreamingBehavior={agentRunning ? handlePromptWithStreamingBehavior : undefined}
       isStreaming={sessionBusy}
+      suggestionReplyId={session && session.relation?.kind !== "subagent" ? suggestionReplyId : undefined}
+      suggestionBlocked={Boolean(editEntryId || pendingUploads || isDragOver)}
       model={displayModelValue}
       isAutoModelSelection={isAutoModelSelection}
       modelNames={modelNames}
