@@ -54,8 +54,11 @@ const model = createServer(async (req, res) => {
     if (body.tools?.length || !messages.some((m) => m.role === "user" && JSON.stringify(m.content).includes("已完成"))) {
       report.errors.push("unexpected prediction input");
     }
-    if (responses && (body.reasoning?.effort !== "none" || body.max_output_tokens !== 160)) {
+    if (responses && (body.reasoning?.effort !== "medium" || body.max_output_tokens !== 1024)) {
       report.errors.push("unexpected Responses prediction budget");
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: "Unsupported reasoning.effort or max_output_tokens" } }));
+      return;
     }
     if (rejectPrediction) {
       res.writeHead(400, { "Content-Type": "application/json" });
@@ -119,6 +122,7 @@ try {
       thinkingLevelMap: responses ? { medium: "medium", high: "high", xhigh: "xhigh", max: "max" } : undefined }],
   } } }));
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ defaultProvider: provider, defaultModel: modelId,
+    defaultThinkingLevel: responses ? "max" : "off",
     enabledModels: [`${provider}/${modelId}`], retry: { enabled: false }, compaction: { enabled: false } }));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(path|home|userprofile|localappdata|appdata|systemroot|windir|comspec|pathext|temp|tmp|programfiles|programfiles\(x86\))$/i.test(key)));
   server = spawn(process.execPath, [resolve("node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
