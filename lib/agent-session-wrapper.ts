@@ -35,7 +35,8 @@ import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-ty
 import type { ExtensionUiRequest, ExtensionUiResponse, McpServerToolCatalog, McpToolCatalog, SessionMessageEntry } from "./types";
 import { WebPluginHost } from "./web-plugins";
 import { readSubagentSessionResources, SUBAGENT_CONTROL_TOOL_NAMES } from "./subagents";
-import { hasSideMetadata } from "./side-session";
+import { hasSideMetadata, sideOwnEntries } from "./side-session";
+import { computeSessionStats } from "./session-stats";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
 import { getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
 import { resolveShellTools } from "./powershell-settings";
@@ -366,6 +367,7 @@ export class AgentSessionWrapper {
   private agentRunNeedsCompletion = false;
   // Whether the last run ended because it was stopped (pi 1.1's `agent_settled.aborted`), not finished.
   private lastRunAborted = false;
+  private lastLiveReply: SdkEvent<"message_end">["message"] | undefined;
   private readonly manualCompactionWork = new Set<Promise<void>>();
   private readonly compactWithoutContinuation: AgentSessionLike["compact"] | undefined;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
@@ -640,6 +642,22 @@ export class AgentSessionWrapper {
     return true;
   }
 
+  // Pi persists the very same message object after message_end. A wrapper opened
+  // on saved history has no live answer, even if the caller knows its entry id.
+  canSuggestPrompt(replyId: string): boolean {
+    if (!this.isAlive() || !this.lastLiveReply || this.lastRunAborted || this.isRunning()
+      || (this.suppressCompletionNotifications && !this.sideChat)
+      || this.sessionReplacement || this.activeMutatingCommands || this.inner.pendingMessageCount
+      || this.parkedDuringCompaction.length || hasUnsettledSubagentRun(this.sessionId)) return false;
+    const entry = this.inner.sessionManager.getEntry(replyId);
+    return entry?.type === "message" && entry.message === this.lastLiveReply;
+  }
+
+  announceSuggestionUsage(replyId: string, leafId: string): void {
+    const stats = computeSessionStats(sideOwnEntries(this.inner.sessionManager.getEntries()));
+    this.emitPiWeb({ type: "suggestion_usage", replyId, leafId, stats });
+  }
+
   isChatOnly(): boolean {
     return this.chatOnly;
   }
@@ -718,6 +736,10 @@ export class AgentSessionWrapper {
       if (event.type === "agent_start") {
         this.agentRunNeedsCompletion = true;
         this.lastRunAborted = false;
+        this.lastLiveReply = undefined;
+      }
+      if (event.type === "message_end") {
+        this.lastLiveReply = event.message?.role === "assistant" && event.message.stopReason === "stop" ? event.message : undefined;
       }
       if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
       if (event.type === "agent_end") {
@@ -1258,6 +1280,7 @@ export class AgentSessionWrapper {
 
   /** An event pi-web adds to pi's own, in the shape the browser reads (`lib/agent-events.ts`). */
   private emitPiWeb(event: PiWebAgentEvent): void {
+    if (event.type === "prompt_error") this.lastLiveReply = undefined;
     this.emit(event);
   }
 

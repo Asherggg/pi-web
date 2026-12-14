@@ -1,4 +1,5 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionFileStats } from "./session-stats";
 import type { TranscriptNotice } from "./transcript-notices";
 import type { AgentMessage, ExtensionUiRequest } from "./types";
 
@@ -113,6 +114,8 @@ export type PiWebAgentEvent =
   | { type: "prompt_done"; aborted?: true; subagentsActive?: true }
   | { type: "prompt_error"; errorMessage: string }
   | { type: "extension_error"; extensionPath: string; event: string; error: string }
+  /** Cumulative totals after a prediction, even if its text was discarded. */
+  | { type: "suggestion_usage"; replyId: string; leafId: string; stats: SessionFileStats }
   /** The entry pi appended for the user message just delivered (#1746). */
   | { type: "user_message_entry"; entryId: string; timestamp: unknown }
   /** The output tail of a running `!` command. */
