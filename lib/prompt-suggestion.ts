@@ -1,6 +1,7 @@
 import type { AgentSession, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { SIDE_BOUNDARY_MESSAGE_TYPE } from "./session-family";
 import { sessionReferencesAsMentions } from "./session-reference-block";
+import { resolveTitleThinkingLevel } from "./session-title";
 import { skillExpansionToCommand } from "./slash-display";
 import { shortenText, sliceText } from "./text-cut";
 
@@ -49,6 +50,7 @@ export function parsePromptSuggestion(raw: string): string | null {
 // including a failed attempt, so reconnects cannot make the same paid request twice.
 interface Attempt {
   replyId: string;
+  model: AgentSession["model"];
   leaf: string | null;
   controller: AbortController;
   readers: number;
@@ -73,13 +75,18 @@ export async function suggestNextPrompt(session: AgentSession, replyId: string, 
     attempt?.controller.abort();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-    const entry: Attempt = { replyId, controller, readers: 0, leaf: sessionManager.getLeafId(), result: Promise.resolve(null) };
+    const entry: Attempt = { replyId, model, controller, readers: 0, leaf: sessionManager.getLeafId(), result: Promise.resolve(null) };
     latest.set(session, entry);
     entry.result = (async () => {
+      // Like naming a session, use the least expensive supported thinking level.
+      const thinking = resolveTitleThinkingLevel(model);
       const answer = await session.modelRuntime.completeSimple(model, {
         systemPrompt: INSTRUCTIONS,
         messages: [{ role: "user", content: context, timestamp: Date.now() }],
-      }, { maxTokens: 160, maxRetries: 0, cacheRetention: "none", signal });
+      }, {
+        maxTokens: 160, maxRetries: 0, cacheRetention: "none", signal,
+        ...(thinking !== "off" ? { reasoning: thinking } : {}),
+      });
       if (!request.current() || !session.isIdle || session.model !== model) return null;
       // Renaming a session can append metadata while an answer is in flight.
       if (sessionManager.getLeafId() !== entry.leaf && !suggestionContext(sessionManager.getBranch(), replyId)) return null;
@@ -100,7 +107,8 @@ export async function suggestNextPrompt(session: AgentSession, replyId: string, 
   request.signal.addEventListener("abort", abort, { once: true });
   try {
     const text = await shared.result;
-    return !request.signal.aborted && request.current() && shared.leaf === sessionManager.getLeafId() ? text : null;
+    return !request.signal.aborted && request.current() && shared.model === session.model
+      && shared.leaf === sessionManager.getLeafId() ? text : null;
   } finally {
     request.signal.removeEventListener("abort", abort);
     if (!request.signal.aborted) shared.readers--;
