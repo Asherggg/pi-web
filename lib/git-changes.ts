@@ -40,6 +40,7 @@ async function git(
   { maxBuffer = GIT_STATUS_MAX_BUFFER, signal }: GitRunOptions = {},
 ): Promise<string> {
   const { stdout } = await execFileAsync("git", ["-C", cwd, ...READ_ONLY_GIT_CONFIG, ...args], {
+    windowsHide: true,
     timeout: GIT_TIMEOUT_MS,
     maxBuffer,
     env: readOnlyGitEnvironment(),

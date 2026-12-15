@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { ChildProcess, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,6 +39,34 @@ async function list(cwd) {
   url.searchParams.set("cwd", cwd);
   return (await (await GET(new NextRequest(url))).json()).files;
 }
+
+test("refreshing the project and file tree runs Git without opening Windows consoles", async (t) => {
+  const { resolveProject, listWorktrees } = await jiti.import("../../../lib/worktree.ts");
+  const { getGitStatus } = await jiti.import("../../../lib/git-changes.ts");
+  const { readGitIgnoredNames } = await jiti.import("../../../lib/file-tree-visibility.ts");
+  const root = fs.mkdtempSync(path.join(base, "refresh-"));
+  git(root, "init", "--quiet", "-b", "main");
+  allowFileRoot(root);
+  fs.writeFileSync(path.join(root, ".gitignore"), "ignored.txt\n");
+  git(root, "add", ".gitignore");
+  git(root, "commit", "-qm", "base");
+  fs.writeFileSync(path.join(root, "ignored.txt"), "ignored");
+  fs.writeFileSync(path.join(root, "visible.txt"), "visible");
+
+  // Observe actual spawns, including both callback and promisified execFile.
+  const spawn = t.mock.method(ChildProcess.prototype, "spawn");
+  assert.equal((await resolveProject(root)).branch, "main");
+  assert.equal((await listWorktrees(root))[0].branch, "main");
+  await getGitStatus(root);
+  assert.ok((await readGitIgnoredNames(root, ["ignored.txt", "visible.txt"])).has("ignored.txt"));
+  assert.deepEqual((await list(root)).sort(), [".gitignore", "visible.txt"]);
+
+  const calls = spawn.mock.calls.map(({ arguments: [options] }) => options).filter(o => o.file === "git");
+  for (const command of ["rev-parse", "worktree", "status", "check-ignore", "ls-files"]) {
+    assert.ok(calls.some(o => o.args.includes(command)), command);
+  }
+  assert.deepEqual(calls.filter(o => !o.windowsHide).map(o => o.args.slice(3).join(" ")), []);
+});
 
 test("the @ index lists a file in a merge conflict once", async () => {
   const root = fs.mkdtempSync(path.join(base, "repo-"));
