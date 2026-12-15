@@ -42,6 +42,7 @@ import { getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runti
 import { resolveShellTools } from "./powershell-settings";
 import type { McpHost } from "./mcp-host";
 import type { DebugMcpHost, DebugSuggestionFailure, DebugWrapperSnapshot } from "./debug-types";
+import { ClaudeCodeSuggestions, isClaudeCode } from "./claude-code-suggestion";
 import { mcpPromptPreparation, type McpCommandCandidate } from "./mcp-command";
 import { isNestedToolExecutionEvent, liveToolExecutionEvent, parallelToolCallIds } from "./agent-event-wire";
 import { collectStartupIssues, extensionErrorMessage, limitStartupNotices, type StartupIssue } from "./startup-issues";
@@ -79,6 +80,7 @@ type ParkedPrompt = {
   streamingBehavior?: "steer" | "followUp";
   /** Settles the admission's `pendingPromptCount` (idempotent): on delivery, recall, Stop or a failed send. */
   settle: () => void;
+  promptSuggestions?: boolean;
   /** A flush is waiting for its admission; it stays a queue row (Recall, Stop) until then. */
   delivering?: boolean;
 };
@@ -369,6 +371,7 @@ export class AgentSessionWrapper {
   private lastRunAborted = false;
   private lastLiveReply: SdkEvent<"message_end">["message"] | undefined;
   private lastSuggestionFailure?: DebugSuggestionFailure;
+  private readonly nativeSuggestions = new ClaudeCodeSuggestions();
   private readonly manualCompactionWork = new Set<Promise<void>>();
   private readonly compactWithoutContinuation: AgentSessionLike["compact"] | undefined;
   private promptAdmissionTail: Promise<void> = Promise.resolve();
@@ -658,6 +661,29 @@ export class AgentSessionWrapper {
     this.lastSuggestionFailure = failure;
   }
 
+  // Never ask a CLI provider to run a second chat just because it emitted no guess.
+  nativeSuggestion(replyId: string) {
+    const reply = this.lastLiveReply;
+    if (!isClaudeCode(this.inner.model) && !(reply?.role === "assistant" && isClaudeCode(reply))) return undefined;
+    if (!this.canSuggestPrompt(replyId) || !isClaudeCode(this.inner.model)
+      || reply?.role !== "assistant" || !isClaudeCode(reply)
+      || this.inner.sessionManager.getBranch().findLast((entry) => entry.type === "message")?.id !== replyId) {
+      return Promise.resolve({ reason: "skipped" } as const);
+    }
+    return this.nativeSuggestions.read(reply.responseId);
+  }
+
+  private beginPrompt(enabled: boolean) {
+    this.nativeSuggestions.begin(this.inner.agent, enabled && isClaudeCode(this.inner.model)
+      && (!this.suppressCompletionNotifications || this.sideChat));
+    this.recordModelOnBranch();
+  }
+
+  private invalidateSuggestion() {
+    this.lastLiveReply = undefined;
+    this.nativeSuggestions.reset();
+  }
+
   announceSuggestionUsage(replyId: string, leafId: string): void {
     const stats = computeSessionStats(sideOwnEntries(this.inner.sessionManager.getEntries()));
     this.emitPiWeb({ type: "suggestion_usage", replyId, leafId, stats });
@@ -747,7 +773,11 @@ export class AgentSessionWrapper {
       if (event.type === "message_end") {
         this.lastLiveReply = event.message?.role === "assistant" && event.message.stopReason === "stop" ? event.message : undefined;
       }
-      if (event.type === "agent_settled") this.lastRunAborted = event.aborted === true;
+      if (event.type === "agent_settled") {
+        this.lastRunAborted = event.aborted === true;
+        this.nativeSuggestions.settled();
+        if (this.lastRunAborted) this.invalidateSuggestion();
+      }
       if (event.type === "agent_end") {
         invalidateSessionListCache();
         // Every tool call of the run has finished; nothing is left to replay.
@@ -988,7 +1018,7 @@ export class AgentSessionWrapper {
         streamingBehavior: entry.streamingBehavior ?? "steer",
         preflightResult: (result) => {
           disposition = result;
-          if (result === "started") this.recordModelOnBranch();
+          if (result === "started") this.beginPrompt(entry.promptSuggestions === true);
           release();
         },
       });
@@ -1234,6 +1264,7 @@ export class AgentSessionWrapper {
   ): Promise<{ cancelled: boolean }> {
     const activeBefore = this.inner.getActiveToolNames();
     const result = await this.inner.navigateTree(targetId, options);
+    if (!result.cancelled) this.invalidateSuggestion();
     if (result.cancelled || this.chatOnly) return { cancelled: result.cancelled };
 
     const entries = this.inner.sessionManager.getEntries();
@@ -1286,7 +1317,7 @@ export class AgentSessionWrapper {
 
   /** An event pi-web adds to pi's own, in the shape the browser reads (`lib/agent-events.ts`). */
   private emitPiWeb(event: PiWebAgentEvent): void {
-    if (event.type === "prompt_error") this.lastLiveReply = undefined;
+    if (event.type === "prompt_error") this.invalidateSuggestion();
     this.emit(event);
   }
 
@@ -1544,6 +1575,7 @@ export class AgentSessionWrapper {
         return await this.runPrompt(command, promptCounted);
 
       case "abort": {
+        this.invalidateSuggestion();
         this.forceShutdownOnIdle = true;
         // Arm the forced cleanup now: the reset above ran before this flag,
         // and the final reset only runs once the SDK run has unwound.
@@ -1599,6 +1631,7 @@ export class AgentSessionWrapper {
         const sameId = previous?.provider === model.provider && previous.id === model.id;
         const thinkingLevel = this.inner.agent.state?.thinkingLevel;
         await this.inner.setModel(model);
+        this.invalidateSuggestion();
         // A reselect to apply an edit is not a new model choice: keep the level (clamped by the SDK).
         if (sameId && thinkingLevel) this.inner.setThinkingLevel(thinkingLevel);
         invalidateModelsCache();
@@ -1973,7 +2006,7 @@ export class AgentSessionWrapper {
         // Every disposition (handled, queued, started) is an acceptance; a
         // rejected prompt never calls this and rejects `prompt` instead.
         preflightResult: (disposition) => {
-          if (disposition === "started") this.recordModelOnBranch();
+          if (disposition === "started") this.beginPrompt(command.promptSuggestions === true);
           acceptPreflight();
         },
       });
@@ -2006,6 +2039,7 @@ export class AgentSessionWrapper {
         if (!preflightAccepted && isCompactionInProgressError(error)) {
           this.parkDuringCompaction({
             message: promptMessage,
+            promptSuggestions: command.promptSuggestions === true,
             images: promptImages,
             streamingBehavior,
             settle: finishPrompt,
@@ -2379,6 +2413,7 @@ export class AgentSessionWrapper {
 
   destroy(): void {
     if (!this._alive) return;
+    this.invalidateSuggestion();
     this._alive = false;
     this.closingAt ??= Date.now();
     this.disposeMcpHost();
@@ -2447,6 +2482,7 @@ export class AgentSessionWrapper {
     // Closing starts before the first await, so a request that arrives while
     // extensions shut down starts a fresh wrapper instead of prompting this one.
     this.closing = true;
+    this.invalidateSuggestion();
     this.closingAt ??= Date.now();
 
     this.shutdownPromise = (async () => {

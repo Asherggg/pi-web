@@ -7,7 +7,7 @@ import type {
   Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
-import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
+import type { ImageContent, SimpleStreamOptions, TextContent } from "@earendil-works/pi-ai";
 
 export interface BashResultLike {
   output: string;
@@ -27,6 +27,7 @@ export interface ContextUsage {
 export interface ModelLike {
   id: string;
   provider: string;
+  api?: string;
   /** Dollars per million tokens. */
   cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
 }
@@ -178,6 +179,8 @@ export interface AgentSessionLike {
    */
   readonly systemPrompt: string;
   readonly agent: {
+    onPayload?: SimpleStreamOptions["onPayload"];
+    onProviderStreamEvent?: SimpleStreamOptions["onProviderStreamEvent"];
     readonly toolExecution: "parallel" | "sequential";
     state?: {
       /** Replayed from the transcript's system messages since Pi 0.86; never assign it. */
