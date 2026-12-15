@@ -24,6 +24,8 @@ const responses = process.argv.includes("--responses");
 const api = responses ? "openai-responses" : "openai-completions";
 const report = { api, checks: [], requests: 0, predictions: 0, errors: [] };
 let delayPrediction = 0;
+let expectCancellation = false;
+let cancellations = 0;
 let holdAnswer;
 let skip = false;
 let rejectPrediction = false;
@@ -59,6 +61,11 @@ const model = createServer(async (req, res) => {
       report.errors.push("unexpected Responses prediction budget");
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: { message: "Unsupported reasoning.effort or max_output_tokens" } }));
+      return;
+    }
+    if (expectCancellation) {
+      // Do not race the browser against a timed reply that already reports usage.
+      res.once("close", () => { if (!res.writableEnded) cancellations++; });
       return;
     }
     if (rejectPrediction) {
@@ -275,22 +282,24 @@ try {
   await preview.waitFor({ state: "hidden" });
   report.checks.push("whitespace draft", "attached image");
   holdAnswer = undefined;
-  delayPrediction = 700;
+  expectCancellation = true;
   await ask(); await until(() => report.predictions === before + 1, "in-flight prediction");
   await expectHint("正在生成建议…");
-  await input.fill("我自己来写"); await delay(900);
+  await input.fill("我自己来写");
+  await until(() => cancellations === 1, "upstream cancellation after typing");
   assert.equal(await input.inputValue(), "我自己来写");
   await input.fill(""); await delay(300);
   assert.equal(await badge.count(), 0);
   assert.equal(report.predictions, before + 1);
-  report.checks.push("pending placeholder", "late response discarded");
+  report.checks.push("pending placeholder", "typing cancels the upstream prediction");
   await ask(); await until(() => report.predictions === before + 2, "cancellable prediction");
   await expectHint("正在生成建议…");
-  await input.press("Escape"); await idle(); await delay(900);
+  await input.press("Escape"); await idle();
+  await until(() => cancellations === 2, "upstream cancellation after Escape");
   assert.equal(await badge.count(), 0);
   assert.equal(report.predictions, before + 2);
   report.checks.push("Escape cancels a pending prediction");
-  delayPrediction = 0;
+  expectCancellation = false;
   await ask(); await expectSuggestion();
   await input.dispatchEvent("compositionstart");
   await badge.waitFor({ state: "hidden" });
