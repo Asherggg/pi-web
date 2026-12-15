@@ -14,6 +14,7 @@ const { autoGrowTextarea, scrollTextareaCaretIntoView, replaceLinksWithMarkdown,
 const { attachPickedFiles, canRestoreUserMessage, getUserMessageText, getUserMessageDraftImages, readImageFile } = await jiti.import("../lib/composer-images.ts");
 const { canRunBuiltinSlashCommandWhileStreaming, isExactSlashCommand, offersBuiltinSlashCommandWhileStreaming, submitsSlashCommandOnEnter } = await jiti.import("../lib/composer-slash-commands.ts");
 const { cycleListIndex, getUpwardMenuMaxHeight } = await jiti.import("../lib/composer-menus.ts");
+const { ComposerSuggestion } = await jiti.import("./ComposerSuggestion.tsx");
 const { composerKeyAction } = await jiti.import("../lib/composer-keys.ts");
 const { effectiveEnterSendMode } = await jiti.import("../hooks/useEnterSendMode.ts");
 const { pasteIntoComposer } = await jiti.import("../lib/composer-paste.ts");
@@ -184,15 +185,17 @@ test("a suggestion status can be dismissed but never accepted as a draft", () =>
   const state = { ...keyState({ isStreaming: false }), hasSuggestionHint: true };
   const event = { key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false };
   assert.equal(composerKeyAction(event, state).type, "native");
+  assert.equal(composerKeyAction({ ...event, key: "ArrowRight" }, state).type, "native");
   assert.equal(composerKeyAction({ ...event, key: "Escape" }, state).type, "dismissSuggestion");
   assert.equal(composerKeyAction({ ...event, key: "Escape", isComposing: true }, state).type, "native");
 });
 
-test("only a plain Tab accepts a visible prompt suggestion, after all composer menus", () => {
+test("a visible suggestion takes plain Tab or Right only after the composer menus", () => {
   const action = (event = {}, state = {}) => composerKeyAction({
     key: "Tab", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, ...event,
   }, { ...keyState({ isStreaming: false, ...state }), hasPromptSuggestion: true }).type;
   assert.equal(action(), "acceptSuggestion");
+  assert.equal(action({ key: "ArrowRight" }), "acceptSuggestion");
   assert.equal(action({ key: "Escape" }), "dismissSuggestion");
   for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey", "isComposing"]) {
     assert.equal(action({ [modifier]: true }), "native", modifier);
@@ -205,6 +208,22 @@ test("only a plain Tab accepts a visible prompt suggestion, after all composer m
   assert.equal(action({}, { slashMenuOpen: true, slashQuery: "help" }), "applySlash");
   assert.equal(action({}, { atMenuOpen: true, atQuery: {} }), "applyAt");
   assert.equal(action({}, { hashMenuOpen: true, hashQuery: {}, hashMatches: [{}] }), "applyHash");
+});
+
+test("a long multiline suggestion wraps before its inline Tab button; touch has its own arrow target", () => {
+  const text = `one\n${"x".repeat(996)}`;
+  const render = (mobile) => renderToStaticMarkup(React.createElement(ComposerSuggestion, {
+    text, mobile, label: "Accept", onAccept() {},
+  }));
+  const desktop = render(false);
+  assert.ok(desktop.includes(`${text}</span><button`));
+  assert.match(desktop, /white-space:pre-wrap;overflow-wrap:anywhere/);
+  assert.match(desktop, /<button[^>]*tabindex="-1"[^>]*aria-label="Accept"[^>]*>Tab<\/button>/);
+  const touch = render(true);
+  assert.ok(touch.includes(`${text}</span></div><button`));
+  assert.match(touch, /<button[^>]*aria-label="Accept"[^>]*><svg/);
+  assert.match(touch, /motion-safe:translate-x-/);
+  assert.doesNotMatch(touch, />Tab</);
 });
 
 test("file mention insertion uses one native undoable edit", () => {

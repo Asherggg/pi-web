@@ -47,6 +47,7 @@ import { quoteSeparator } from "@/lib/quoted-selection";
 import { formatCompactCount } from "@/lib/session-stats-format";
 import { FolderIcon, getFileIcon } from "./FileIcons";
 import { ImagePreview } from "./ImagePreview";
+import { ComposerSuggestion } from "./ComposerSuggestion";
 import { DismissButton } from "./DismissButton";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useEnterSendMode } from "@/hooks/useEnterSendMode";
@@ -170,7 +171,9 @@ interface Props {
   onSoundToggle?: () => void;
   onAudioUnlock?: () => void;
   draftKey?: string;
+  suggestionTurn?: number;
   suggestionReplyId?: string;
+  restoreSuggestionId?: string;
   suggestionBlocked?: boolean;
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
@@ -468,7 +471,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
   onPromptWithStreamingBehavior,
-  draftKey, suggestionReplyId, suggestionBlocked,
+  draftKey, suggestionTurn, suggestionReplyId, restoreSuggestionId, suggestionBlocked,
   cwd,
   onAttachFiles,
   compact = false,
@@ -574,7 +577,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     !suggestionBlocked && !compact && !isStreaming && !isCompacting && !modelSwitching && !missingCwd && !builtinCommandPending
     && !value && !attachedImages.length && !pendingImageCountRef.current && !attachedReferences.length
     && !queuedMessages?.steering.length && !queuedMessages?.followUp.length && !historyMenuOpen
-    && !extensionUiOpen && !extensionUiWaiting && !isComposingRef.current);
+    && !extensionUiOpen && !extensionUiWaiting && !isComposingRef.current && !pendingPasteRef.current,
+    restoreSuggestionId, suggestionTurn);
   const acceptSuggestion = useCallback(() => {
     const ta = textareaRef.current;
     if (!suggestion || !ta || ta.value || ta.readOnly || isComposingRef.current || pendingPasteRef.current || ta.matches(":disabled")
@@ -987,7 +991,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     });
   }, [draftKey]);
 
-  const suggestionPlaceholder = suggestion ?? (suggestionHint && t(suggestionHint));
+  const suggestionLabel = suggestion ? t(isMobile ? "chat.acceptSuggestionTouch" : "chat.acceptSuggestion") : undefined;
+  const suggestionPlaceholder = suggestionHint && t(suggestionHint);
   const resizeTextarea = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
@@ -1578,7 +1583,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         extensionUiWaiting,
         canSteer: Boolean(onSteer),
         canFollowUp: Boolean(onFollowUp),
-        hasPromptSuggestion: Boolean(suggestion && !textarea?.value),
+        hasPromptSuggestion: Boolean(suggestion && textarea && !textarea.value && !textarea.readOnly && !pendingPasteRef.current && !pendingImageCountRef.current),
         hasSuggestionHint: Boolean(suggestionHint && !textarea?.value),
         canAbort: Boolean(onAbort),
         argumentCompletionOwnsEscape: () => {
@@ -2542,12 +2547,25 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
             } as React.CSSProperties}
           >
+          {/* Keep the same textarea mounted. The ghost sizes the shared grid cell;
+              only that cell scrolls when the suggestion exceeds the draft cap. */}
+          <div
+            data-composer-suggestion={suggestion ? "" : undefined}
+            style={{
+              display: "grid", minWidth: 0, flex: stackedComposer ? "none" : 1,
+              gridTemplateColumns: suggestion && isMobile ? "minmax(0, 1fr) auto" : "minmax(0, 1fr)",
+              maxHeight: suggestion ? COMPOSER_MAX_HEIGHT : undefined,
+              overflowY: suggestion ? "auto" : undefined,
+              overflowX: suggestion ? "hidden" : undefined,
+              touchAction: suggestion && isMobile ? "pan-y pinch-zoom" : undefined,
+            }}
+          >
           <textarea
             ref={textareaRef}
             className="chat-input-textarea"
             dir="auto"
-            aria-label={compact ? t("chat.askInSideChat") : suggestion ? `${suggestion} — ${t("chat.acceptSuggestion")}` : undefined}
-            aria-keyshortcuts={suggestion ? "Tab" : undefined}
+            aria-label={compact ? t("chat.askInSideChat") : suggestion ? `${suggestion} — ${suggestionLabel}` : undefined}
+            aria-keyshortcuts={suggestion ? "Tab ArrowRight" : undefined}
             value={value}
             onChange={(e) => {
               valueRef.current = e.target.value;
@@ -2588,11 +2606,14 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 : isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
-                : suggestionPlaceholder ?? t("chat.messagePlaceholder")
+                : suggestion ? undefined : suggestionPlaceholder ?? t("chat.messagePlaceholder")
             }
             rows={1}
             style={{
-              flex: stackedComposer ? "none" : 1,
+              gridArea: "1 / 1",
+              position: suggestion ? "sticky" : undefined,
+              top: 0,
+              alignSelf: "stretch",
               minWidth: 0,
               width: "100%",
               background: "none",
@@ -2609,20 +2630,16 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             }}
           />
 
-          {suggestion && (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={t("chat.acceptSuggestion")}
-              title={t("chat.acceptSuggestion")}
-              className="cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text"
-              style={{ flexShrink: 0, minHeight: isMobile ? 40 : 26, minWidth: 40, border: "1px solid var(--border)", borderRadius: 6, fontSize: 12 }}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={acceptSuggestion}
-            >
-              Tab
-            </button>
+          {suggestion && suggestionLabel && (
+            <ComposerSuggestion
+              key={JSON.stringify([draftKey, suggestionReplyId ?? restoreSuggestionId, suggestion])}
+              text={suggestion}
+              label={suggestionLabel}
+              mobile={isMobile}
+              onAccept={acceptSuggestion}
+            />
           )}
+          </div>
           {isStreaming && !bashMode ? (
             <div style={{ display: "flex", alignItems: "stretch", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>
               {onSideChat && (

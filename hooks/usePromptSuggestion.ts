@@ -20,26 +20,51 @@ function emptyHint(response: Response): Hint | null {
   }
 }
 
-/** A reply gets one chance. Clearing a draft or enabling the setting later must not spend tokens. */
-export function usePromptSuggestion(sessionId: string | undefined, replyId: string | undefined, empty: boolean) {
+// Store only the dismissed reply id, per tab. The suggestion itself lives only
+// on the live server and in the mounted composer, not in browser storage.
+function dismissed(sessionId: string, replyId: string, mark = false): boolean {
+  const key = "pi-web:dismissed-suggestion:" + sessionId;
+  try {
+    if (mark) window.sessionStorage.setItem(key, replyId);
+    return window.sessionStorage.getItem(key) === replyId;
+  } catch {
+    return false;
+  }
+}
+
+/** Only a live reply gets a paid POST. All other reads are cache-only. */
+export function usePromptSuggestion(sessionId: string | undefined, liveReplyId: string | undefined, empty: boolean, restoreId?: string, turn?: number) {
   const enabled = promptSuggestions.use() === "on";
+  const replyId = liveReplyId ?? restoreId;
   const key = sessionId && replyId ? JSON.stringify([sessionId, replyId]) : null;
   const [result, setResult] = useState<{ key: string; text: string } | { key: string; hint: Hint } | null>(null);
   const consumed = useRef<string | null>(null);
+  const ignored = useRef<string | null>(null);
+  // The composer can become idle before the history read supplies an entry ID.
+  // A draft or dismissal in that interval consumes this turn, not the next one.
+  const blockedTurn = useRef<number | undefined>(undefined);
   const pending = useRef<AbortController | null>(null);
   const dismiss = useCallback(() => {
     pending.current?.abort();
-    consumed.current = key;
+    blockedTurn.current = turn;
+    if (key && sessionId && replyId) {
+      ignored.current = key;
+      dismissed(sessionId, replyId, true);
+    }
     setResult(null);
-  }, [key]);
+  }, [key, sessionId, replyId, turn]);
 
   useEffect(() => {
     setResult(null);
-    if (!key || !sessionId || !replyId || consumed.current === key) return;
-    if (!enabled || !empty || document.hidden) {
+    if (turn === undefined || !empty || !enabled) blockedTurn.current = turn;
+    if (!key || !sessionId || !replyId || ignored.current === key) return;
+    if (!empty || !enabled || (liveReplyId && turn !== undefined && blockedTurn.current === turn)) {
+      if (enabled || consumed.current === key) dismiss();
       consumed.current = key;
       return;
     }
+    if (dismissed(sessionId, replyId)) return;
+    const url = `/api/sessions/${encodeURIComponent(sessionId)}/prompt-suggestion`;
     const controller = new AbortController();
     pending.current = controller;
     let clearHint: number | undefined;
@@ -48,34 +73,47 @@ export function usePromptSuggestion(sessionId: string | undefined, replyId: stri
       setResult(hint ? { key, hint } : null);
       if (hint) clearHint = window.setTimeout(() => setResult(null), 3_000);
     };
-    // Allow an immediate follow-up (and React's effect replay) to cancel before billing.
-    const timer = setTimeout(async () => {
-      if (consumed.current === key) return;
-      consumed.current = key;
-      if (document.hidden) return;
-      setResult({ key, hint: "chat.suggestionPending" });
+    const load = async (live: boolean) => {
+      if (controller.signal.aborted || document.hidden) return;
+      if (live) setResult({ key, hint: "chat.suggestionPending" });
       try {
-        const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/prompt-suggestion`, {
+        const response = live ? await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ replyId }),
           signal: controller.signal,
+        }) : await fetch(`${url}?replyId=${encodeURIComponent(replyId)}`, {
+          cache: "no-store", signal: controller.signal,
         });
-        if (!response.ok || response.status === 204) return finish(emptyHint(response));
+        if (!response.ok || response.status === 204) return finish(live ? emptyHint(response) : null);
         const { suggestion } = await response.json();
-        if (typeof suggestion !== "string" || !suggestion) return finish("chat.suggestionFailed");
+        if (typeof suggestion !== "string" || !suggestion) return finish(live ? "chat.suggestionFailed" : null);
         if (!controller.signal.aborted) setResult({ key, text: suggestion });
       } catch {
-        finish("chat.suggestionFailed");
+        finish(live ? "chat.suggestionFailed" : null);
       }
-    }, 200);
+    };
+    const live = Boolean(liveReplyId && consumed.current !== key && !document.hidden);
+    // Allow an immediate follow-up (and React's effect replay) to cancel before billing.
+    const visible = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", visible);
+      void load(false);
+    };
+    const timer = setTimeout(() => {
+      if (controller.signal.aborted) return;
+      if (liveReplyId) consumed.current = key;
+      if (document.hidden) document.addEventListener("visibilitychange", visible);
+      else void load(live);
+    }, live ? 200 : 0);
     return () => {
+      document.removeEventListener("visibilitychange", visible);
       clearTimeout(timer);
       window.clearTimeout(clearHint);
       controller.abort();
       pending.current = null;
     };
-  }, [enabled, empty, key, sessionId, replyId]);
+  }, [enabled, empty, key, sessionId, replyId, liveReplyId, turn, dismiss]);
 
   const visible = enabled && empty && result?.key === key ? result : null;
   return {

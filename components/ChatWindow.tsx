@@ -90,6 +90,7 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
+import { promptSuggestions } from "@/hooks/usePromptSuggestion";
 
 interface Props {
   session: SessionInfo | null;
@@ -312,6 +313,7 @@ let composerFocusedOnPageLoad = false;
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, onWorkbenchNavigate, onWorkbenchFork, onWorkbenchFullMap, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
+  const suggestionsEnabled = promptSuggestions.use() === "on";
   const localComposerRef = useRef<ChatInputHandle | null>(null);
   const composerRef = chatInputRef ?? localComposerRef;
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -383,7 +385,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [toolbarFeed, onToolbarFeed]);
 
   const {
-    suggestionReplyId, loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
+    suggestionTurn, suggestionReplyId, restoreSuggestionId, loading, error, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, bashRunning, pendingBash, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, toolPreset, thinkingLevel,
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
@@ -407,6 +409,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
     loadContext, activeLeafId,
   } = useAgentSession({
+    promptSuggestions: suggestionsEnabled,
     session, sessionRunning, newSessionCwd, newSessionDraftKey, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd: wrappedOnAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, chatInputRef: composerRef, onSessionStatsPanelOpen, onOpenSettings, t,
     ...toolbarReports,
@@ -1029,7 +1032,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onFollowUp={agentRunning ? handleFollowUp : undefined}
       onPromptWithStreamingBehavior={agentRunning ? handlePromptWithStreamingBehavior : undefined}
       isStreaming={sessionBusy}
+      suggestionTurn={suggestionTurn}
       suggestionReplyId={session && session.relation?.kind !== "subagent" ? suggestionReplyId : undefined}
+      restoreSuggestionId={session && session.relation?.kind !== "subagent" ? restoreSuggestionId : undefined}
       suggestionBlocked={Boolean(editEntryId || pendingUploads || isDragOver)}
       model={displayModelValue}
       isAutoModelSelection={isAutoModelSelection}

@@ -193,6 +193,7 @@ export interface AgentEndInfo {
 
 export interface UseAgentSessionOptions {
   session: SessionInfo | null;
+  promptSuggestions?: boolean;
   sessionRunning?: boolean;
   newSessionCwd: string | null;
   newSessionDraftKey: string | null;
@@ -341,6 +342,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   } = opts;
 
   const isNew = session === null && newSessionCwd !== null;
+  const suggest = opts.promptSuggestions === true && session?.relation?.kind !== "subagent";
   const initialChoices = isNew ? opts.initialNewSessionChoices ?? null : null;
   const initialWorkflow = useRef(initialChoices?.workflow ?? null);
   const [newSessionWorkflow, setNewSessionWorkflow] = useState<SessionWorkflow | null>(initialWorkflow.current);
@@ -1996,6 +1998,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         promptRequestStarted = true;
         const queuedAck = await sendAgentCommand<{ queued?: boolean }>(sid, {
           type: "prompt",
+          ...(suggest && !document.hidden ? { promptSuggestions: true } : {}),
           message,
           ...(piImages?.length ? { images: piImages } : {}),
         });
@@ -2007,6 +2010,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         promptRequestStarted = true;
         const queuedAck = await sendAgentCommand<{ queued?: boolean }>(session.id, {
           type: "prompt",
+          ...(suggest && !document.hidden ? { promptSuggestions: true } : {}),
           message,
           ...(piImages?.length ? { images: piImages } : {}),
         });
@@ -2070,7 +2074,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModelOverrideRef, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent]);
+  }, [isNew, newSessionCwd, newSessionModelOverrideRef, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, setPendingModel, onPromptSent, suggest]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
@@ -2486,6 +2490,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     try {
       await sendAgentCommand(sid, {
         type: "prompt",
+        ...(suggest && !document.hidden ? { promptSuggestions: true } : {}),
         message,
         streamingBehavior: behavior,
         ...(piImages?.length ? { images: piImages } : {}),
@@ -2503,7 +2508,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       if (isPromptRejectedError(e)) addNotice({ type: "error", message: e.message });
       else addUnconfirmedSendNotice();
     }
-  }, [addNotice, addUnconfirmedSendNotice, composerDraftKey, editEntryId, restoreSubmission]);
+  }, [addNotice, addUnconfirmedSendNotice, composerDraftKey, editEntryId, restoreSubmission, suggest]);
 
   const handleSteer = useCallback(async (message: string, images?: AttachedImage[]) => {
     await sendStreamingPrompt(message, "steer", images);
@@ -2774,12 +2779,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   );
 
   const tail = messages.at(-1);
-  const suggestionReplyId = settledReply !== null && !agentRunning && tail?.role === "assistant"
-    && tail.timestamp === settledReply && entryIds.length === messages.length ? entryIds.at(-1) : undefined;
+  const savedReplyId = !agentRunning && tail?.role === "assistant" && tail.stopReason === "stop"
+    && entryIds.length === messages.length ? entryIds.at(-1) : undefined;
+  const suggestionReplyId = settledReply !== null && tail?.timestamp === settledReply ? savedReplyId : undefined;
 
   return {
     // State
+    suggestionTurn: !agentRunning ? settledReply ?? undefined : undefined,
     suggestionReplyId,
+    restoreSuggestionId: !loading && !error && settledReply === null ? savedReplyId : undefined,
     data, loading, error, activeLeafId, messages, activeToolResults, toolClocks, entryIds, messageKeys, liveUserEntryIds, historyCursor, hasEarlierMessages, earlierTurnCount, streamingStore,
     agentRunning, modelNames, modelList, modelError, missingCwd, canForkMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList, modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, toolPreset, thinkingLevel,
     retryInfo, contextUsage, systemPrompt, forkingEntryId,

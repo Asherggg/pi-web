@@ -27,6 +27,14 @@ test("opening a session on a saved reply does not invite a suggestion", async (t
   const { hook } = await renderSession(t, { server: { read: () => saved() } });
   assert.equal(hook.result.entryIds.at(-1), "a1");
   assert.equal(hook.result.suggestionReplyId, undefined);
+  assert.equal(hook.result.restoreSuggestionId, "a1");
+});
+
+test("the browser opts in to native suggestions at prompt submission, never on history reads", async (t) => {
+  const { hook, commands } = await renderSession(t, { props: { promptSuggestions: true } });
+  assert.ok(!commands().some((command) => command.promptSuggestions));
+  await hook.result.handleSend("go");
+  assert.equal(commands().findLast((command) => command.type === "prompt").promptSuggestions, true);
 });
 
 test("a saved live reply waits for prompt_done and the next prompt gets its own reply id", async (t) => {
@@ -36,6 +44,7 @@ test("a saved live reply waits for prompt_done and the next prompt gets its own 
   assert.equal(hook.result.suggestionReplyId, undefined);
   await emit(done);
   assert.equal(hook.result.suggestionReplyId, "a1");
+  assert.equal(hook.result.restoreSuggestionId, undefined);
   await emit(done);
   assert.equal(hook.result.suggestionReplyId, "a1");
 
@@ -63,10 +72,13 @@ for (const poll of [false, true]) {
     }
     await emit(settled, done);
     assert.equal(hook.result.agentRunning, false);
+    assert.equal(hook.result.suggestionTurn, reply.timestamp);
     assert.equal(hook.result.suggestionReplyId, undefined);
+    assert.equal(hook.result.restoreSuggestionId, undefined);
     read.resolve(saved());
     await step();
     assert.equal(hook.result.entryIds.at(-1), "a1");
+    assert.equal(hook.result.suggestionTurn, reply.timestamp);
     assert.equal(hook.result.suggestionReplyId, "a1");
   });
 }

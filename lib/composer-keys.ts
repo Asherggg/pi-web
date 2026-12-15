@@ -172,9 +172,12 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     if (accepts && hash.items[hash.index]) return { type: "applyHash", index: hash.index };
   }
 
+  // An open menu can have no selection (or no binding for Right). Don't let
+  // either case fall through to a suggestion behind it.
   if ((state.hasPromptSuggestion || state.hasSuggestionHint) && !state.value && menusTakeKeys && !state.isStreaming && !state.extensionUiWaiting
+    && !argument.items.length && !history.open && !state.slash.open && !at.open && !hash.open
     && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    if (key === "Tab" && state.hasPromptSuggestion) return { type: "acceptSuggestion" };
+    if ((key === "Tab" || key === "ArrowRight") && state.hasPromptSuggestion) return { type: "acceptSuggestion" };
     if (key === "Escape") return { type: "dismissSuggestion" };
   }
 
