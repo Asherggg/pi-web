@@ -1,0 +1,13 @@
+{
+  "name": "pi-claude-code",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code Sonnet text chat provider for Pi",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "pi": { "extensions": ["./extension.ts"] },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  }
+}
